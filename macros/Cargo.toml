@@ -1,0 +1,18 @@
+[package]
+name = "entype-macros"
+version = "0.1.0"
+edition = "2024"
+# proc-macro-unique needs 1.88, for `Span::local_file`, `line` and `column`.
+rust-version = "1.88"
+description = "The `#[entype]` attribute of the entype crate, and the proc macros behind its `Static!` and `Nat!`."
+license = "MIT"
+authors = ["Yasuo Ozu <yasuo@ozu.email>"]
+repository = "https://github.com/yasuo-ozu/entype"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro-unique = "0.2"
+proc-macro2 = "1"
+template-quote = "0.5.2"

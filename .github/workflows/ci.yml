@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # The keys of `#[entype]` come from what rustc reports about spans and files,
+  # and `tests/zero_cost.rs` reads the LLVM IR rustc emits: a new stable
+  # release can change either, so a weekly run catches it before the next
+  # unrelated push does.
+  schedule:
+    - cron: "0 6 * * 1"
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  # A new push to a pull request cancels its older run; pushes to main always
+  # run to the end.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: test (stable, ${{ matrix.os }})
+    # proc-macro-unique reads files and runs `cargo metadata`, so paths and
+    # file lists differ between platforms: the suite runs on each.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The unit tests, the tests in tests/, the doctests (the README's
+      # examples among them) and entype-macros' tests. The UI suite, entype-ui,
+      # runs in ui.yml. --no-fail-fast: one failing test binary must not hide
+      # the others.
+      - run: cargo test --workspace --exclude entype-ui --all-features --locked --no-fail-fast
+      # Without `alloc` and `macros`: numbers, labels and inline storage only.
+      - run: cargo test -p entype --no-default-features --locked --no-fail-fast
+      # Without `alloc`, with `macros`: `#[entype]` and `entype!` with no heap, as
+      # a `no_std` user without an allocator has them.
+      - run: cargo test -p entype --no-default-features --features macros --locked --no-fail-fast

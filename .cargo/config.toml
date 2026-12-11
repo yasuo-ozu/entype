@@ -1,0 +1,7 @@
+[env]
+# `tests/zero_cost.rs` runs `ir-assert`, which builds the test again in a nested
+# `cargo rustc` and reads the LLVM IR from `<target>/release/deps/`. Nightly
+# cargo now puts that file under a new build-dir layout, where ir-assert 0.1.1
+# does not look; this asks the nested cargo for the old layout. Stable cargo
+# ignores it.
+CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT = "false"

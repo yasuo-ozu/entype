@@ -1,0 +1,26 @@
+[package]
+name = "entype-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Criterion benchmarks: the compile time and memory of the type-level arithmetic in entype, against typenum, and of generic code over its numbers"
+
+# The benches compile generated crates against entype and typenum, which the
+# harness builds itself (see benches/arith/harness.rs); the bench crate links
+# neither. criterion's own plots are off: plot.py draws the charts.
+[dev-dependencies]
+criterion = { version = "0.5.1", default-features = false, features = ["cargo_bench_support"] }
+serde_json = "1"
+
+[[bench]]
+name = "arith"
+harness = false
+
+[[bench]]
+name = "arith-poly"
+harness = false
+
+[[bench]]
+name = "generic"
+harness = false
+

@@ -1,0 +1,34 @@
+name: UI
+
+# The compile-fail and warning cases in tests/ui, which entype-ui's build script
+# compiles with subcrate. Apart from the other workflows, and without a badge,
+# because the cases that name `serde_json` fail today for a reason in subcrate,
+# not in entype: `cargo_metadata`, which proc-macro-unique uses, has cargo build
+# `serde_json` for the host too, with other features, and subcrate cannot tell
+# which build a case should link (subcrate's ISSUES.md, issues 10 and 11). Once
+# it can, this can join ci.yml. entype-ui uses the local subcrate checkout, which
+# CI does not have, until a release has the fix.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ui:
+    name: ui (stable)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # No cache: older builds of a crate, with other features, make
+      # subcrate's choice ambiguous.
+      - run: cargo test -p entype-ui --locked

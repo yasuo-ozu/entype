@@ -1,0 +1,36 @@
+name: MSRV
+
+# Rust 1.88, the oldest the crates build on: proc-macro-unique needs
+# `Span::local_file`, `line` and `column`. `Cargo.lock` holds versions that
+# build on it (`cargo-platform` 0.3.2, not 0.3.3, which needs 1.91), so every
+# command takes `--locked`.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  msrv:
+    name: test (1.88.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: Swatinem/rust-cache@v2
+      # `.cargo/config.toml` sets `CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT` for
+      # the nested cargo of `tests/zero_cost.rs`, which a nightly cargo needs.
+      # Stable cargo ignores it, but cargo 1.88 fails on it ("missing config
+      # key `unstable.build-dir`"), so it goes before the tests.
+      - run: rm .cargo/config.toml
+      - run: cargo test --workspace --exclude entype-ui --all-features --locked --no-fail-fast
+      - run: cargo test -p entype --no-default-features --locked --no-fail-fast
+      - run: cargo test -p entype --no-default-features --features macros --locked --no-fail-fast

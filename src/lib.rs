@@ -1,0 +1,255 @@
+// The crate docs are the README, so the two cannot drift apart, and every Rust
+// example in it is compiled and run as a doctest.
+#![doc = include_str!("../README.md")]
+#![no_std]
+// `deny`, not `forbid`, so that a few items can allow it: declaring an `unsafe
+// fn` or `unsafe trait` is itself `unsafe_code`. They are the `unsafe trait`s
+// `Nat` and `Static` and their impls, `Nat::from_number_unchecked` with the
+// code that calls it (the operators' impls, the arithmetic traits' default
+// methods and the casts of `scope::Rewrite`), the binder constructors in
+// `scope::__private` that only the macros call, in `sealed::Backing`, `array`
+// and `matrix` the storage code (`repr_dim` and what calls it, writing in
+// place, `relength`, indexing by a `Within`), in `proof` the proofs'
+// `new_unchecked`, and in `iter` the `unsafe trait`s, their impls,
+// `Rewritten::new` and the code that calls `next_unchecked`.
+#![deny(unsafe_code)]
+#![warn(missing_docs)]
+// For the docs-only `const Static<S>` in `nat`. Generic constants are unstable,
+// and stable rejects `#![feature]` even under `cfg(doc)` (which doctest runs
+// set too), so this also needs `nightly`, which `build.rs` sets on a nightly
+// compiler.
+#![cfg_attr(all(doc, nightly), feature(generic_const_items))]
+#![cfg_attr(all(doc, nightly), allow(incomplete_features))]
+
+#[cfg(feature = "alloc")]
+extern crate alloc;
+
+// The `std` feature links `std`, as a crate that has one is expected to; tests
+// use it too.
+#[cfg(any(test, feature = "std"))]
+extern crate std;
+
+pub mod algebra;
+pub mod array;
+pub mod iter;
+// Private: its numerals, digits and `Nat*` traits are re-exported from
+// `algebra`.
+mod digits;
+#[cfg(feature = "alloc")]
+pub mod matrix;
+pub mod nat;
+pub mod poly;
+pub mod proof;
+pub mod scope;
+
+// The macros name `::entype`; this makes that path work inside the crate too.
+#[cfg(feature = "macros")]
+extern crate self as entype;
+
+/// Makes labels for run-time numbers in a function.
+///
+/// Put `#[entype]` on the function. Then `let n = entype!(v);` in a block of
+/// its body makes a label from `v`, a `usize`. The label belongs to that block.
+/// These labels combine:
+///
+/// - the labels of a block and the labels of the blocks around it.
+/// - the labels a function takes from its caller and its own labels.
+///
+/// [`scope`] has the rules, with examples. The full reference follows this
+/// example.
+///
+/// ```
+/// use entype::entype;
+/// use entype::nat::Nat;
+///
+/// #[entype]
+/// fn area(r: usize, c: usize) -> usize {
+///     let rows = entype!(r);
+///     let cols = entype!(c);
+///     let mut total = (rows * cols).value();
+///     for extra in [1, 2] {
+///         let k = entype!(extra); // a new label in each round, which combines with `rows`
+///         total += (rows + k).value();
+///     }
+///     total
+/// }
+/// assert_eq!(area(2, 3), 6 + 3 + 4);
+/// ```
+#[cfg(feature = "macros")]
+pub use entype_macros::entype;
+
+/// The traits and the attribute that most code needs:
+/// `use entype::prelude::*;`.
+///
+/// - [`#[entype]`][entype-attr], which makes labels.
+/// - [`Nat`](trait@crate::nat::Nat) and
+///   [`Static`](trait@crate::nat::Static), the numbers, with `Nat!` and
+///   `Static!`. A number's methods check it against bounds at run time and
+///   give a proof: `i.below(n)`, `i.at_most(n)`, `i.above(m)` and
+///   `i.at_least(m)`.
+/// - [`UsizeBounds`](crate::proof::UsizeBounds), the same checks for a plain
+///   `usize`, such as an index from outside.
+/// - [`NatAdd`](crate::algebra::NatAdd), [`NatSub`](crate::algebra::NatSub),
+///   [`NatMul`](crate::algebra::NatMul), [`NatMin`](crate::algebra::NatMin)
+///   and [`NatMax`](crate::algebra::NatMax), the bounds for arithmetic in
+///   generic code.
+/// - [`FixedIterator`](crate::iter::FixedIterator) and
+///   [`IntoFixedIterator`](crate::iter::IntoFixedIterator), for iterators
+///   whose length is a number.
+///
+#[cfg_attr(feature = "macros", doc = "[entype-attr]: macro@crate::entype")]
+#[cfg_attr(not(feature = "macros"), doc = "[entype-attr]: crate#features")]
+pub mod prelude {
+    pub use crate::algebra::{NatAdd, NatMax, NatMin, NatMul, NatSub};
+    pub use crate::iter::{FixedIterator, IntoFixedIterator};
+    pub use crate::nat::{Nat, Static};
+    pub use crate::proof::UsizeBounds;
+    #[cfg(feature = "macros")]
+    pub use entype_macros::entype;
+}
+
+mod sealed {
+    pub trait Sealed {}
+
+    /// The seal of `Nat`, and with `alloc` the storage of an `Array`.
+    ///
+    /// `Nat` has this trait as a supertrait. Only the crate's number types
+    /// implement it, one impl each, and other crates cannot name it, so they
+    /// cannot implement `Nat`.
+    ///
+    /// With `alloc` it also picks and builds the storage of an `Array` of that
+    /// length:
+    ///
+    /// - A static number stores its elements inline, in a tree of `Halves` and
+    ///   `Snoc`, laid out as `[T; N]`.
+    /// - A labeled number, a `Poly`, stores them in a `Box<[T]>`.
+    ///
+    /// Without `alloc` there is no `Array`, and the trait has no items. Its
+    /// impls are then below; with `alloc` they are in `array` and `poly`.
+    #[doc(hidden)]
+    pub trait Backing {
+        /// The storage type. It holds exactly this many `T`.
+        #[cfg(feature = "alloc")]
+        type Repr<T>: crate::array::Cells<T>;
+
+        /// Builds storage of this length. It calls `f` with each index in
+        /// `0..value()`, in order.
+        #[cfg(feature = "alloc")]
+        fn repr_from_fn<T>(self, f: impl FnMut(usize) -> T) -> Self::Repr<T>;
+
+        /// Like `repr_from_fn`, but writes the storage into `dst` and returns a
+        /// reference to it there.
+        ///
+        /// For a static number, each element goes straight to its place in
+        /// `dst`. So the whole storage is never on the stack. If `f` panics,
+        /// the elements already written are dropped, and `dst` stays
+        /// uninitialized.
+        #[cfg(feature = "alloc")]
+        fn repr_write_from_fn<T>(
+            self,
+            dst: &mut core::mem::MaybeUninit<Self::Repr<T>>,
+            f: impl FnMut(usize) -> T,
+        ) -> &mut Self::Repr<T>
+        where
+            Self: Sized,
+        {
+            dst.write(self.repr_from_fn(f))
+        }
+
+        /// Reads back the number that `storage` was built for.
+        ///
+        /// # Safety
+        ///
+        /// `storage` must have been built by this trait's methods, for a number
+        /// of this type. From any other storage, a labeled number could get a
+        /// value that its labels do not have.
+        #[cfg(feature = "alloc")]
+        #[allow(unsafe_code)]
+        unsafe fn repr_dim<T>(storage: &Self::Repr<T>) -> Self;
+
+        /// Returns the storage as a slice, in index order.
+        #[cfg(feature = "alloc")]
+        fn repr_as_slice<T>(storage: &Self::Repr<T>) -> &[T];
+
+        /// Returns the storage as a mutable slice, in index order.
+        #[cfg(feature = "alloc")]
+        fn repr_as_mut_slice<T>(storage: &mut Self::Repr<T>) -> &mut [T];
+
+        /// Moves the elements of `cells` into storage of this length, in
+        /// order. `cells` must hold exactly `value()` elements.
+        ///
+        /// - For a static number, too few elements cause a panic, and extra
+        ///   ones are dropped.
+        /// - For a labeled number, boxed cells are kept as they are, with
+        ///   their allocation.
+        #[cfg(feature = "alloc")]
+        fn repr_from_cells<T>(self, cells: impl crate::array::Cells<T>) -> Self::Repr<T>
+        where
+            Self: Sized,
+        {
+            let mut items = cells.into_items();
+            self.repr_from_fn(|_| items.next().expect("one item per element"))
+        }
+
+        /// Builds storage of this length, with a clone of `value` in every
+        /// slot.
+        #[cfg(feature = "alloc")]
+        fn repr_repeat<T: Clone>(self, value: T) -> Self::Repr<T>
+        where
+            Self: Sized,
+        {
+            self.repr_from_fn(|_| value.clone())
+        }
+
+        /// Collects `items` into storage of this length. Returns `None` unless
+        /// there are exactly `value()` items.
+        #[cfg(feature = "alloc")]
+        fn repr_try_from_iter<T>(self, items: impl IntoIterator<Item = T>) -> Option<Self::Repr<T>>
+        where
+            Self: Copy,
+        {
+            use crate::array::Cells;
+            let mut items = items.into_iter();
+            // Staged through `Option<T>` in storage of this length, so a short
+            // iterator is detectable, and a static one allocates nothing.
+            let mut staged: Self::Repr<Option<T>> = self.repr_from_fn(|_| items.next());
+            if items.next().is_some() || staged.iter().any(Option::is_none) {
+                return None;
+            }
+            let mut slots = staged.iter_mut();
+            Some(self.repr_from_fn(|_| slots.next().and_then(Option::take).expect("checked above")))
+        }
+    }
+
+    // Without `alloc`, the impls only seal: one per number type, with the
+    // bounds of the `Nat` impls. With `alloc` they are in `array` (static
+    // numbers) and `poly` (labeled numbers), with the storage.
+    #[cfg(not(feature = "alloc"))]
+    impl Backing for crate::digits::Z {}
+    #[cfg(not(feature = "alloc"))]
+    impl<N: crate::nat::Static> Backing for crate::digits::D0<N> {}
+    #[cfg(not(feature = "alloc"))]
+    impl<N: crate::nat::Static> Backing for crate::digits::D1<N> {}
+    #[cfg(not(feature = "alloc"))]
+    impl<N: crate::nat::Static> Backing for crate::digits::D2<N> {}
+    #[cfg(not(feature = "alloc"))]
+    impl<N: crate::nat::Static> Backing for crate::digits::D3<N> {}
+    #[cfg(not(feature = "alloc"))]
+    impl<N: crate::nat::Static> Backing for crate::digits::D4<N> {}
+    #[cfg(not(feature = "alloc"))]
+    impl<N: crate::nat::Static> Backing for crate::digits::D5<N> {}
+    #[cfg(not(feature = "alloc"))]
+    impl<N: crate::nat::Static> Backing for crate::digits::D6<N> {}
+    #[cfg(not(feature = "alloc"))]
+    impl<N: crate::nat::Static> Backing for crate::digits::D7<N> {}
+    #[cfg(not(feature = "alloc"))]
+    impl<Cx, T: crate::algebra::form::Form> Backing for crate::poly::Poly<Cx, T> {}
+
+    /// The seal of `proof::Side` and `scope::SideSubst`: every number,
+    /// `usize` and `Inf`. A bound `N: Nat` gives it, with or without
+    /// `alloc`.
+    pub trait ProofSeal {}
+    impl<N: crate::nat::Nat> ProofSeal for N {}
+    impl ProofSeal for usize {}
+    impl ProofSeal for crate::algebra::Inf {}
+}

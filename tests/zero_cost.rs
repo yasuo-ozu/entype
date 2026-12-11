@@ -1,0 +1,542 @@
+//! The counting that `iter` does in the types costs nothing at run time, and
+//! neither do the casts that `if_equal` gives, nor indexing and counting by
+//! a proof.
+//!
+//! Each function here is compiled in release mode and its LLVM IR checked with
+//! `ir-assert`. For static lengths, the counts are constants and the checks
+//! inside the adapters fold away: what is left calls nothing and cannot panic,
+//! like hand-written code over plain arrays.
+//!
+//! Each function is checked for all of: no reachable panic, no calls, no
+//! branches, a single basic block and no stack slots (`alloca`s). Instruction
+//! counts are not checked, since they differ between architectures.
+//!
+//! `.cargo/config.toml` keeps nightly cargo's build-dir layout one that
+//! ir-assert 0.1.1 can read.
+#![cfg(all(feature = "alloc", feature = "macros"))]
+
+use entype::algebra::*;
+use entype::array::Array;
+use entype::entype;
+use entype::iter::{FixedIterator, IntoFixedIterator, indices, once, range, repeat};
+use entype::matrix::Matrix;
+use entype::nat::__private::Dynamic;
+use entype::nat::Nat;
+use entype::proof::InRange;
+use entype::scope::__private::Context;
+use entype::scope::__private::{After, Ctx, RootKey};
+use entype::scope::{Rewrite, if_equal};
+use ir_assert::assert_ir;
+
+// ---------------------------------------------------------------------------
+// The counts
+// ---------------------------------------------------------------------------
+
+/// The count of a chain is a constant: the arrays are never read.
+fn chained_count(a: Array<U3, u32>, b: Array<U4, u32>) -> usize {
+    a.into_fixed_iter()
+        .chain(b.into_fixed_iter())
+        .count()
+        .value()
+}
+
+/// Counts worked out through `zip`, `take` and `skip` are constants too.
+fn adapted_count(a: Array<U5, u32>, b: Array<U3, u32>) -> usize {
+    let zipped = a.into_fixed_iter().zip(b.into_fixed_iter()); // min(5, 3) = 3
+    zipped.take(U2::default()).count().value()
+        + a.into_fixed_iter().skip(U2::default()).count().value()
+}
+
+#[test]
+fn counts_are_constants() {
+    assert_ir!(
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        chained_count,
+        adapted_count
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Pipelines over static arrays
+// ---------------------------------------------------------------------------
+
+/// Pairwise sums through `zip_exact`, `map` and `collect`.
+fn add_pairs(a: Array<U4, u32>, b: Array<U4, u32>) -> Array<U4, u32> {
+    a.into_fixed_iter()
+        .zip_exact(b.into_fixed_iter())
+        .map(|(x, y)| x.wrapping_add(y))
+        .collect()
+}
+
+/// The same, by hand, over plain arrays.
+fn add_pairs_by_hand(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+    [
+        a[0].wrapping_add(b[0]),
+        a[1].wrapping_add(b[1]),
+        a[2].wrapping_add(b[2]),
+        a[3].wrapping_add(b[3]),
+    ]
+}
+
+/// Joining two arrays and reversing: `chain` and `rev`, from both ends.
+fn reverse_join(a: Array<U2, u32>, b: Array<U3, u32>) -> Array<U5, u32> {
+    a.into_fixed_iter()
+        .chain(b.into_fixed_iter())
+        .rev()
+        .collect()
+}
+
+/// Weighting each element by its index.
+fn weighted(a: Array<U4, u32>) -> Array<U4, u32> {
+    a.into_fixed_iter()
+        .enumerate()
+        .map(|(i, x)| x.wrapping_mul(i as u32))
+        .collect()
+}
+
+/// Splitting pairs into two arrays.
+fn split_pairs(a: Array<U3, (u32, u32)>) -> (Array<U3, u32>, Array<U3, u32>) {
+    a.into_fixed_iter().collect_unzip()
+}
+
+/// The same pairwise sums, through references.
+fn add_pairs_by_ref(a: &Array<U4, u32>, b: &Array<U4, u32>) -> Array<U4, u32> {
+    a.fixed_iter()
+        .zip_exact(b.fixed_iter())
+        .map(|(x, y)| x.wrapping_add(*y))
+        .collect()
+}
+
+/// A `for` loop over a fixed iterator.
+fn sum_by_loop(a: &Array<U4, u32>) -> u32 {
+    let mut sum = 0u32;
+    for x in a.fixed_iter() {
+        sum = sum.wrapping_add(*x);
+    }
+    sum
+}
+
+/// Weighting by position through `range`, padding with `once`, and a fill
+/// with `repeat`.
+fn sources(a: Array<U3, u32>) -> Array<U5, u32> {
+    range(U0::default(), U3::default())
+        .zip_exact(a.into_fixed_iter())
+        .map(|(i, x)| x.wrapping_mul(i as u32))
+        .chain(once(7))
+        .chain(repeat(1, U1::default()))
+        .collect()
+}
+
+/// Flattening rows into one array.
+fn flat(rows: Array<U2, Array<U2, u32>>) -> Array<U4, u32> {
+    rows.into_fixed_iter().flatten().collect()
+}
+
+#[test]
+fn a_static_pipeline_is_as_cheap_as_code_by_hand() {
+    assert_ir!(
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        add_pairs_by_hand,
+        add_pairs,
+        reverse_join,
+        weighted,
+        add_pairs_by_ref,
+        sum_by_loop,
+        split_pairs,
+        sources,
+        flat
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Counts of run-time lengths, with the label context as a type parameter
+// ---------------------------------------------------------------------------
+//
+// `ir-assert` compiles each function at types it can name, so the functions
+// below are generic over the context of their labels, and name the labels
+// through the crate's hidden paths. Code outside a test like this one never
+// names them: the test at the end makes the labels with `entype!`.
+
+/// The context the generic functions below are compiled at: the one the body
+/// of a `#[entype]` function with the root key has.
+type Grid = Ctx<'static, RootKey>;
+
+type Rows<Cx> = Dynamic<Cx, U0>;
+type Cols<Cx> = Dynamic<Cx, U1>;
+
+/// A count through `zip_exact`, `map`, `rev` and `enumerate` is the array's
+/// stored length: one load.
+fn zipped_count<Cx: Context>(a: &Array<Rows<Cx>, u32>, b: &Array<Rows<Cx>, u32>) -> usize {
+    a.fixed_iter()
+        .zip_exact(b.fixed_iter())
+        .map(|(x, y)| x.wrapping_add(*y))
+        .rev()
+        .enumerate()
+        .count()
+        .value()
+}
+
+/// `take(rows)` from `rows + cols` items: the count is `rows` by type, and its
+/// value is the smaller of two loads.
+fn taken_count<Cx: Context>(a: &Array<Sum<Rows<Cx>, Cols<Cx>>, u32>, rows: Rows<Cx>) -> usize {
+    a.fixed_iter().take(rows).count().value()
+}
+
+/// `skip(rows)` from `rows + cols` items: the count is `cols` by type, with no
+/// check at run time.
+fn skipped_count<Cx: Context>(a: &Array<Sum<Rows<Cx>, Cols<Cx>>, u32>, rows: Rows<Cx>) -> usize {
+    a.fixed_iter().skip(rows).count().value()
+}
+
+#[test]
+fn counts_of_run_time_lengths_need_no_checks() {
+    assert_ir!(
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        zipped_count::<Grid>,
+        taken_count::<Grid>,
+        skipped_count::<Grid>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Casts after `if_equal`
+// ---------------------------------------------------------------------------
+
+/// The proof that `Cols` holds the value of `Rows`.
+type ColsAreRows<'w, Cx> = Rewrite<'w, Cols<Cx>, Rows<Cx>>;
+
+/// `rows + cols`, with `cols` replaced by `rows`.
+type TwiceRows<Cx> = Subst<Sum<Rows<Cx>, Cols<Cx>>, Cols<Cx>, Rows<Cx>>;
+
+/// A number keeps its value.
+fn cast_number<Cx: Context>(rw: ColsAreRows<'_, Cx>, n: Sum<Rows<Cx>, Cols<Cx>>) -> TwiceRows<Cx> {
+    rw.number(n)
+}
+
+/// After the cast, `zip_exact` takes the two lengths with no check, and the
+/// count is one load.
+fn cast_count<Cx: Context>(
+    rw: ColsAreRows<'_, Cx>,
+    a: &Array<Cols<Cx>, u32>,
+    b: &Array<Rows<Cx>, u32>,
+) -> usize {
+    rw.fixed_iter(a.fixed_iter())
+        .zip_exact(b.fixed_iter())
+        .count()
+        .value()
+}
+
+/// A run-time length to another: the elements stay where they are.
+fn cast_array<Cx: Context>(
+    rw: ColsAreRows<'_, Cx>,
+    a: Array<Cols<Cx>, u64>,
+) -> Array<Rows<Cx>, u64> {
+    rw.array(a)
+}
+
+/// `rows + cols` to `2 * rows`.
+fn cast_sum_array<Cx: Context>(
+    rw: ColsAreRows<'_, Cx>,
+    a: Array<Sum<Rows<Cx>, Cols<Cx>>, u64>,
+) -> Array<TwiceRows<Cx>, u64> {
+    rw.array(a)
+}
+
+/// A static length has no label to replace: the array is only moved.
+fn cast_static_array<Cx: Context>(rw: ColsAreRows<'_, Cx>, a: Array<U8, u64>) -> Array<U8, u64> {
+    rw.array(a)
+}
+
+/// `rows` by `cols` to `rows` by `rows`.
+fn cast_matrix<Cx: Context>(
+    rw: ColsAreRows<'_, Cx>,
+    m: Matrix<Rows<Cx>, Cols<Cx>, u64>,
+) -> Matrix<Rows<Cx>, Rows<Cx>, u64> {
+    rw.matrix(m)
+}
+
+/// A static shape: the matrix is only moved.
+fn cast_static_matrix<Cx: Context>(
+    rw: ColsAreRows<'_, Cx>,
+    m: Matrix<U2, U3, u64>,
+) -> Matrix<U2, U3, u64> {
+    rw.matrix(m)
+}
+
+#[test]
+fn casts_after_if_equal_cost_nothing() {
+    assert_ir!(
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        cast_number::<Grid>,
+        cast_count::<Grid>,
+        cast_array::<Grid>,
+        cast_sum_array::<Grid>,
+        cast_static_array::<Grid>,
+        cast_matrix::<Grid>,
+        cast_static_matrix::<Grid>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Indexing and counting by a proof
+// ---------------------------------------------------------------------------
+
+/// A static index below a static length: a load, with no bounds check.
+fn index_static(a: &Array<U8, u64>) -> u64 {
+    a[U3::default()]
+}
+
+/// An index proven below the length at run time: a load, with no bounds check.
+fn index_by_proof<Cx: Context>(
+    a: &Array<Rows<Cx>, u64>,
+    p: InRange<U0, Cols<Cx>, Rows<Cx>>,
+) -> u64 {
+    a[p]
+}
+
+/// An index that `position` found.
+fn index_by_position<Cx: Context>(
+    a: &Array<Rows<Cx>, u64>,
+    p: InRange<U0, usize, Rows<Cx>>,
+) -> u64 {
+    a[p]
+}
+
+/// `take` with a proof `cols <= rows` checked at run time: the count needs no
+/// check.
+fn taken_by_proof<Cx: Context>(
+    a: &Array<Rows<Cx>, u32>,
+    p: InRange<U0, Cols<Cx>, Inc<Rows<Cx>>>,
+) -> usize {
+    a.fixed_iter().take(p).count().value()
+}
+
+/// `rows + cols + 1`.
+type PastBoth<Cx> = Inc<Sum<Rows<Cx>, Cols<Cx>>>;
+
+/// A context with a larger key than `Grid`'s: that of a block inside it.
+type Higher = Ctx<'static, After<RootKey>>;
+
+/// `rows + k + 1`, with `k` a label of the higher context `Hx`.
+type PastInner<Cx, Hx> = Inc<Sum<Rows<Cx>, Dynamic<Hx, U0>>>;
+
+/// Indexing an array of a higher context's length by a lower number: `rows <
+/// rows + k + 1` by the types, across the two contexts, so there is no check.
+/// The keys are fixed, since a generic key has no known order against
+/// another one. `_k` only names the higher context for the caller.
+fn index_nested<Cx, Hx>(
+    a: &Array<PastInner<Cx, Hx>, u64>,
+    rows: Rows<Cx>,
+    _k: Dynamic<Hx, U0>,
+) -> u64
+where
+    Cx: Context<Key = RootKey>,
+    Hx: Context<Key = After<RootKey>>,
+{
+    a[rows]
+}
+
+/// `skip` by an `InRange` the types show, `rows < rows + cols + 1`: the count,
+/// `cols + 1`, needs no check.
+fn skipped_by_types<Cx: Context>(a: &Array<PastBoth<Cx>, u32>, rows: Rows<Cx>) -> usize {
+    let p = InRange::by_types(Z, rows, a.dim());
+    a.fixed_iter().skip(p).count().value()
+}
+
+/// A loop over `indices`: each index is a proof, so reading two arrays of
+/// the same run-time length needs no bounds check.
+fn dot_by_indices<Cx: Context>(a: &Array<Rows<Cx>, u32>, b: &Array<Rows<Cx>, u32>) -> u32 {
+    let mut sum = 0u32;
+    for i in indices(a.dim()) {
+        sum = sum.wrapping_add(a[i].wrapping_mul(b[i]));
+    }
+    sum
+}
+
+#[test]
+fn a_loop_over_indices_cannot_panic() {
+    // A loop has branches; what matters is that no bounds check is left.
+    assert_ir!(no_panic & calls.len().eq(0), dot_by_indices::<Grid>);
+}
+
+/// `From<[T; N]>`: the lengths are checked when built, so the run-time
+/// fallback for a short array is gone.
+fn from_rust_array(x: [u32; 4]) -> Array<U4, u32> {
+    x.into()
+}
+
+#[test]
+fn from_a_rust_array_cannot_panic() {
+    assert_ir!(
+        no_panic & calls.len().eq(0) & branches.len().eq(0),
+        from_rust_array
+    );
+    assert_eq!(from_rust_array([1, 2, 3, 4])[..], [1, 2, 3, 4]);
+}
+
+#[test]
+fn indexing_and_counting_by_a_proof_need_no_check() {
+    assert_ir!(
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        index_static,
+        index_by_proof::<Grid>,
+        index_by_position::<Grid>,
+        taken_by_proof::<Grid>,
+        skipped_by_types::<Grid>,
+        index_nested::<Grid, Higher>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// And they compute what they claim
+// ---------------------------------------------------------------------------
+
+#[test]
+#[entype]
+fn the_functions_compute_what_they_claim() {
+    let a: Array<U4, u32> = range(Z, <U4>::default()).map(|i| i as u32 + 1).collect();
+    let b: Array<U4, u32> = range(Z, <U4>::default())
+        .map(|i| 10 * (i as u32 + 1))
+        .collect();
+    let by_hand = add_pairs_by_hand([1, 2, 3, 4], [10, 20, 30, 40]);
+    assert_eq!(add_pairs(a, b).iter().copied().collect::<Vec<_>>(), by_hand);
+    assert_eq!(
+        add_pairs_by_ref(&a, &b).iter().copied().collect::<Vec<_>>(),
+        by_hand
+    );
+    assert_eq!(
+        weighted(a).iter().copied().collect::<Vec<_>>(),
+        [0, 2, 6, 12]
+    );
+    assert_eq!(sum_by_loop(&a), 10);
+
+    let two: Array<U2, u32> = range(Z, <U2>::default()).map(|i| i as u32).collect();
+    let three: Array<U3, u32> = range(Z, <U3>::default()).map(|i| i as u32 + 5).collect();
+    assert_eq!(
+        reverse_join(two, three).iter().copied().collect::<Vec<_>>(),
+        [7, 6, 5, 1, 0]
+    );
+
+    let three: Array<U3, u32> = range(Z, <U3>::default()).map(|i| i as u32 + 1).collect();
+    assert_eq!(
+        sources(three).iter().copied().collect::<Vec<_>>(),
+        [0, 2, 6, 7, 1]
+    );
+    let rows: Array<U2, Array<U2, u32>> = range(Z, <U2>::default())
+        .map(|r| {
+            range(Z, U2::default())
+                .map(|c| (r * 2 + c) as u32)
+                .collect()
+        })
+        .collect();
+    assert_eq!(flat(rows).iter().copied().collect::<Vec<_>>(), [0, 1, 2, 3]);
+
+    let pairs: Array<U3, (u32, u32)> = range(Z, <U3>::default())
+        .map(|i| (i as u32, 10 * i as u32))
+        .collect();
+    let (firsts, seconds) = split_pairs(pairs);
+    assert_eq!(firsts.iter().copied().collect::<Vec<_>>(), [0, 1, 2]);
+    assert_eq!(seconds.iter().copied().collect::<Vec<_>>(), [0, 10, 20]);
+
+    {
+        let rows = entype!(2);
+        let cols = entype!(3);
+        let a = range(Z, rows).map(|i| i as u32).collect();
+        let b = range(Z, rows).map(|i| i as u32).collect();
+        let both = range(Z, rows.nat_add(cols)).map(|i| i as u32).collect();
+        assert_eq!(zipped_count(&a, &b), 2);
+        assert_eq!(taken_count(&both, rows), 2);
+        assert_eq!(skipped_count(&both, rows), 3);
+    };
+
+    {
+        let rows = entype!(2);
+        let cols = entype!(2);
+        let x: Array<_, u32> = range(Z, cols).map(|i| i as u32).collect();
+        let y: Array<_, u32> = range(Z, rows).map(|i| i as u32).collect();
+        let c: Array<_, u64> = range(Z, cols).map(|i| i as u64).collect();
+        let both: Array<_, u64> = range(Z, rows.nat_add(cols)).map(|i| i as u64).collect();
+        let fixed: Array<U8, u64> = range(Z, U8::default()).map(|i| i as u64).collect();
+        let m = Matrix::from_fn_with(rows, cols, |r, c| (r * 2 + c) as u64);
+        let fixed_m = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| (r * 3 + c) as u64);
+        let at = c.as_ptr();
+        if_equal(rows, cols, |rw| {
+            assert_eq!(cast_number(rw, rows.nat_add(cols)).value(), 4);
+            assert_eq!(cast_count(rw, &x, &y), 2);
+            let c = cast_array(rw, c);
+            assert_eq!((c.as_ptr(), &c[..]), (at, &[0, 1][..]));
+            assert_eq!(cast_sum_array(rw, both)[..], [0, 1, 2, 3]);
+            assert_eq!(cast_static_array(rw, fixed)[..], [0, 1, 2, 3, 4, 5, 6, 7]);
+            assert_eq!(*cast_matrix(rw, m).at(1, 1), 3);
+            assert_eq!(*cast_static_matrix(rw, fixed_m).at(1, 2), 5);
+        })
+        .unwrap();
+    };
+
+    {
+        let rows = entype!(3);
+        let cols = entype!(2);
+        let a: Array<_, u64> = range(Z, rows).map(|i| 10 + i as u64).collect();
+        let b: Array<_, u32> = range(Z, rows).map(|i| i as u32).collect();
+        let fixed: Array<U8, u64> = range(Z, U8::default()).map(|i| i as u64).collect();
+        assert_eq!(index_static(&fixed), 3);
+        assert_eq!(index_by_proof(&a, cols.below(rows).unwrap()), 12);
+        let at = a.fixed_iter().position(|&x| x == 11).unwrap();
+        assert_eq!(index_by_position(&a, at), 11);
+        assert_eq!(taken_by_proof(&b, cols.at_most(rows).unwrap()), 2);
+        let c: Array<_, u32> = range(Z, rows.nat_add(cols).nat_add(U1::default()))
+            .map(|i| i as u32)
+            .collect();
+        assert_eq!(skipped_by_types(&c, rows), 3);
+        let d: Array<_, u32> = range(Z, rows).map(|i| i as u32 + 1).collect();
+        assert_eq!(dot_by_indices(&d, &d), 1 + 4 + 9);
+    };
+
+    // A function with no parameters has the root key, and a block inside its
+    // body the key after it.
+    #[entype]
+    fn nested_index() -> u64 {
+        let rows = entype!(3);
+        {
+            let k = entype!(2);
+            let e: Array<_, u64> = range(Z, rows.nat_add(k).inc()).map(|i| i as u64).collect();
+            index_nested(&e, rows, k)
+        }
+    }
+    assert_eq!(nested_index(), 3);
+
+    assert_eq!(
+        chained_count(
+            range(Z, U3::default()).map(|_| 0).collect(),
+            range(Z, U4::default()).map(|_| 0).collect()
+        ),
+        7
+    );
+    assert_eq!(
+        adapted_count(
+            range(Z, U5::default()).map(|_| 0).collect(),
+            range(Z, U3::default()).map(|_| 0).collect()
+        ),
+        2 + 3
+    );
+}

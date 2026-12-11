@@ -1,0 +1,43 @@
+[workspace]
+members = ["macros", "tests/ui", "bench"]
+# `cargo test` at the root runs the UI suite too.
+default-members = [".", "tests/ui"]
+
+[package]
+name = "entype"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Numbers known at compile time, at run time, or either: type-level base-eight naturals, labeled run-time numbers, and the storage they select."
+license = "MIT"
+authors = ["Yasuo Ozu <yasuo@ozu.email>"]
+repository = "https://github.com/yasuo-ozu/entype"
+readme = "README.md"
+# Publish only the crate itself, not the other workspace members, tests/ or
+# bench/.
+include = ["src/**/*", "build.rs", "README.md", "LICENSE", "Cargo.toml"]
+
+# docs.rs builds with all features.
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = ["alloc", "macros"]
+# `#[entype]`, `entype!`, `Static!` and `Nat!`. Needs Rust 1.88.
+macros = ["dep:entype-macros"]
+# `Array` and `Matrix`.
+alloc = []
+# Links `std`. Turns on `alloc`.
+std = ["alloc"]
+# `Serialize` and `Deserialize` for most types. Turns on `alloc`.
+serde = ["dep:serde", "alloc"]
+
+[dependencies]
+entype-macros = { path = "macros", version = "0.1.0", optional = true }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
+
+[dev-dependencies]
+# For tests/serde.rs.
+serde_json = "1"
+# For tests/zero_cost.rs.
+ir-assert = "0.1"

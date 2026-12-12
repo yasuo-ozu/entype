@@ -1,13 +1,9 @@
 name: UI
 
 # The compile-fail and warning cases in tests/ui, which entype-ui's build script
-# compiles with subcrate. Apart from the other workflows, and without a badge,
-# because the cases that name `serde_json` fail today for a reason in subcrate,
-# not in entype: `cargo_metadata`, which proc-macro-unique uses, has cargo build
-# `serde_json` for the host too, with other features, and subcrate cannot tell
-# which build a case should link (subcrate's ISSUES.md, issues 10 and 11). Once
-# it can, this can join ci.yml. entype-ui uses the local subcrate checkout, which
-# CI does not have, until a release has the fix.
+# compiles with subcrate. Cargo builds `serde_json` twice here: once on the host,
+# for proc-macro-unique's `cargo_metadata`, and once for the cases. subcrate
+# 0.4.1 and later link the right one.
 
 on:
   push:

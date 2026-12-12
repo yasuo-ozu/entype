@@ -1,5 +1,6 @@
 # entype
 
+[![crates.io](https://img.shields.io/crates/v/entype)](https://crates.io/crates/entype)
 [![docs.rs](https://img.shields.io/docsrs/entype)](https://docs.rs/entype)
 [![CI](https://github.com/yasuo-ozu/entype/actions/workflows/ci.yml/badge.svg)](https://github.com/yasuo-ozu/entype/actions/workflows/ci.yml)
 [![Checks](https://github.com/yasuo-ozu/entype/actions/workflows/checks.yml/badge.svg)](https://github.com/yasuo-ozu/entype/actions/workflows/checks.yml)

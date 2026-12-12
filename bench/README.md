@@ -23,7 +23,7 @@ ENTYPE_BENCH_QUICK=1 ./run.sh  # under 3 min, with fewer checks
 
 - On a CPU with two kinds of cores, run it on the fast cores only, as
   `taskset -c 0-11 ./run.sh` on an i7-1280P. Otherwise the numbers are noisy.
-- The results go to the workspace's `target/`, or to `$CARGO_TARGET_DIR`:
+- The results go to `bench/target/`, or to `$CARGO_TARGET_DIR`:
   the CSVs to `criterion/`, and the charts to `plots/`, where `index.html`
   shows them all.
 - A full run copies the README's eight charts to `bench/plots/`, which is

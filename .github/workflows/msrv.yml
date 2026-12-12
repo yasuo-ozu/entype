@@ -1,9 +1,9 @@
 name: MSRV
 
 # Rust 1.88, the oldest the crates build on: proc-macro-unique needs
-# `Span::local_file`, `line` and `column`. `Cargo.lock` holds versions that
-# build on it (`cargo-platform` 0.3.2, not 0.3.3, which needs 1.91), so every
-# command takes `--locked`.
+# `Span::local_file`, `line` and `column`. There is no `Cargo.lock`: cargo
+# picks the newest versions that build on the `rust-version` of the crate
+# (`cargo-platform` 0.3.2, not 0.3.3, which needs 1.91).
 
 on:
   push:
@@ -31,6 +31,6 @@ jobs:
       # Stable cargo ignores it, but cargo 1.88 fails on it ("missing config
       # key `unstable.build-dir`"), so it goes before the tests.
       - run: rm .cargo/config.toml
-      - run: cargo test --workspace --exclude entype-ui --all-features --locked --no-fail-fast
-      - run: cargo test -p entype --no-default-features --locked --no-fail-fast
-      - run: cargo test -p entype --no-default-features --features macros --locked --no-fail-fast
+      - run: cargo test --workspace --exclude entype-ui --all-features --no-fail-fast
+      - run: cargo test -p entype --no-default-features --no-fail-fast
+      - run: cargo test -p entype --no-default-features --features macros --no-fail-fast

@@ -24,3 +24,6 @@ harness = false
 name = "generic"
 harness = false
 
+# Its own workspace, not part of the entype one.
+[workspace]
+

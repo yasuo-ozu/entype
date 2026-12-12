@@ -39,9 +39,9 @@ jobs:
       # examples among them) and entype-macros' tests. The UI suite, entype-ui,
       # runs in ui.yml. --no-fail-fast: one failing test binary must not hide
       # the others.
-      - run: cargo test --workspace --exclude entype-ui --all-features --locked --no-fail-fast
+      - run: cargo test --workspace --exclude entype-ui --all-features --no-fail-fast
       # Without `alloc` and `macros`: numbers, labels and inline storage only.
-      - run: cargo test -p entype --no-default-features --locked --no-fail-fast
+      - run: cargo test -p entype --no-default-features --no-fail-fast
       # Without `alloc`, with `macros`: `#[entype]` and `entype!` with no heap, as
       # a `no_std` user without an allocator has them.
-      - run: cargo test -p entype --no-default-features --features macros --locked --no-fail-fast
+      - run: cargo test -p entype --no-default-features --features macros --no-fail-fast

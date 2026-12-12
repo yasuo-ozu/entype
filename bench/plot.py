@@ -10,12 +10,12 @@ Python's standard library only.
 
 usage: python3 plot.py [criterion-dir] [out-dir]
        (defaults: criterion and plots in $CARGO_TARGET_DIR if it is set, as
-       the benches write there, else in the workspace's target)
+       the benches write there, else in target next to this file)
 """
 import csv, html, math, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TARGET = os.environ.get("CARGO_TARGET_DIR") or os.path.join(HERE, "..", "target")
+TARGET = os.environ.get("CARGO_TARGET_DIR") or os.path.join(HERE, "target")
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(TARGET, "criterion")
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(TARGET, "plots")
 esc = html.escape

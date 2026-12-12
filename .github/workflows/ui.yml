@@ -31,4 +31,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       # No cache: older builds of a crate, with other features, make
       # subcrate's choice ambiguous.
-      - run: cargo test -p entype-ui --locked
+      - run: cargo test -p entype-ui

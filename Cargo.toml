@@ -1,5 +1,5 @@
 [workspace]
-members = ["macros", "tests/ui", "bench"]
+members = ["macros", "tests/ui"]
 # `cargo test` at the root runs the UI suite too.
 default-members = [".", "tests/ui"]
 

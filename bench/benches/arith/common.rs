@@ -73,7 +73,7 @@ pub fn repo() -> PathBuf {
 pub fn target_dir() -> PathBuf {
     env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| repo().join("target"))
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target"))
 }
 
 /// Where criterion writes its estimates, and the benches their CSVs.

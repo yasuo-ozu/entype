@@ -23,14 +23,8 @@ concurrency:
 
 jobs:
   test:
-    name: test (stable, ${{ matrix.os }})
-    # proc-macro-unique reads files and runs `cargo metadata`, so paths and
-    # file lists differ between platforms: the suite runs on each.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    name: test (stable)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

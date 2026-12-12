@@ -1,5 +1,6 @@
 # entype
 
+[![docs.rs](https://img.shields.io/docsrs/entype)](https://docs.rs/entype)
 [![CI](https://github.com/yasuo-ozu/entype/actions/workflows/ci.yml/badge.svg)](https://github.com/yasuo-ozu/entype/actions/workflows/ci.yml)
 [![Checks](https://github.com/yasuo-ozu/entype/actions/workflows/checks.yml/badge.svg)](https://github.com/yasuo-ozu/entype/actions/workflows/checks.yml)
 [![MSRV 1.88](https://img.shields.io/github/actions/workflow/status/yasuo-ozu/entype/msrv.yml?branch=main&label=MSRV%201.88)](https://github.com/yasuo-ozu/entype/actions/workflows/msrv.yml)

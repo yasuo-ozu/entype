@@ -292,9 +292,9 @@ static length, it is stored inline, like `[T; N]`. With a run-time length, it
 uses a `Box<[T]>`. `push`, `pop`, `append` and `split_at` change the length in
 the type. `pop` on an empty array does not compile.
 
-A `FixedIterator` is an iterator whose count is a number. Its adapters keep
-the count in the type. `collect` builds an `Array` of that length, a `Vec`, or
-another collection.
+A `FixedIterator` is an iterator whose count is a number, or `Inf` if it
+never ends. Its adapters keep the count in the type. `collect` builds an
+`Array` of that length, a `Vec`, or another collection.
 
 `Matrix<R, C, T>` has both sizes in its type. When the types prove that the
 two inner sizes are equal, `dot` cannot fail.

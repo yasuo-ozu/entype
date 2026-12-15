@@ -1166,6 +1166,35 @@ mod fail_fixed_zip_undecided_length {
     }
 }
 
+/// `chain` yields the items on the right after those on the left, so the left
+/// one must end. An iterator that never ends is refused there.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "cannot chain an iterator"
+)]
+mod fail_chain_after_an_endless_iterator {
+    use entype::iter::{FixedIterator, once, repeat};
+
+    pub fn f() {
+        let _ = repeat(1).chain(once(2));
+    }
+}
+
+/// An iterator that never ends has no number of items to collect.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "`Inf` is not a number"
+)]
+mod fail_collect_an_endless_iterator {
+    use entype::iter::{FixedIterator, repeat};
+
+    pub fn f() {
+        let _: Vec<i32> = repeat(1).collect();
+    }
+}
+
 /// `range` counts `end - start`, which exists only where the types prove
 /// `start <= end`. From 5 down to 2 it does not.
 #[subcrate(::entype, should_error = "E0277")]

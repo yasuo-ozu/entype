@@ -157,12 +157,13 @@ pub unsafe trait FixedIterator {
     ///
     /// The count is the smaller of the two counts. So this compiles only where
     /// the types show which count is smaller. See [`NatMin`].
-    fn zip<J>(self, other: J) -> Zip<Self, J>
+    fn zip<J>(self, other: J) -> Zip<Self, J::IntoFixedIter>
     where
         Self: Sized,
-        J: FixedIterator,
+        J: IntoFixedIterator,
         Self::COUNT: NatMin<J::COUNT>,
     {
+        let other = other.into_fixed_iter();
         let (a, b) = (self.count().value(), other.count().value());
         let both = a.min(b);
         Zip {
@@ -178,22 +179,26 @@ pub unsafe trait FixedIterator {
     ///
     /// One count type means one count value, for a static number and for a
     /// labeled number. So no item is left over on either side.
-    fn zip_exact<J>(self, other: J) -> ZipExact<Self, J>
+    fn zip_exact<J>(self, other: J) -> ZipExact<Self, J::IntoFixedIter>
     where
         Self: Sized,
-        J: FixedIterator<COUNT = Self::COUNT>,
+        J: IntoFixedIterator<COUNT = Self::COUNT>,
     {
-        ZipExact { a: self, b: other }
+        ZipExact {
+            a: self,
+            b: other.into_fixed_iter(),
+        }
     }
 
     /// Yields the items of `self`, then those of `other`. The count is the sum
     /// of the two counts.
-    fn chain<J>(self, other: J) -> Chain<Self, J>
+    fn chain<J>(self, other: J) -> Chain<Self, J::IntoFixedIter>
     where
         Self: Sized,
-        J: FixedIterator<Item = Self::Item>,
+        J: IntoFixedIterator<Item = Self::Item>,
         Self::COUNT: NatAdd<J::COUNT>,
     {
+        let other = other.into_fixed_iter();
         Chain {
             a_left: self.count().value(),
             b_left: other.count().value(),

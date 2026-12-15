@@ -62,6 +62,22 @@ fn zip_stops_at_the_shorter_and_its_count_is_the_minimum() {
 }
 
 #[test]
+fn zip_zip_exact_and_chain_take_what_turns_into_a_fixed_iterator() {
+    let a: Array<U3, i32> = range(Z, <U3>::default()).map(|i| i as i32).collect();
+    let b: Array<U3, i32> = range(Z, <U3>::default()).map(|i| 10 * i as i32).collect();
+
+    // `&Array` gives references, as `fixed_iter` does.
+    let pairs: Array<U3, (&i32, &i32)> = a.fixed_iter().zip(&b).collect();
+    assert_eq!(pairs[..], [(&0, &0), (&1, &10), (&2, &20)]);
+    let pairs: Array<U3, (&i32, &i32)> = a.fixed_iter().zip_exact(&b).collect();
+    assert_eq!(pairs[..], [(&0, &0), (&1, &10), (&2, &20)]);
+
+    // An `Array` gives its elements.
+    let both: Array<U6, i32> = a.into_fixed_iter().chain(b).collect();
+    assert_eq!(both[..], [0, 1, 2, 0, 10, 20]);
+}
+
+#[test]
 #[entype]
 fn chain_adds_the_counts() {
     let a: Array<U2, i32> = range(Z, <U2>::default()).map(|i| i as i32).collect();

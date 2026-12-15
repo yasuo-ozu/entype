@@ -122,7 +122,7 @@ use core::marker::PhantomData;
 /// have taken an item from the iterator it wraps when a closure panicked. So
 /// after a call panics, callers must not call either method again.
 #[allow(unsafe_code)]
-pub unsafe trait FixedIterator: Sized {
+pub unsafe trait FixedIterator {
     /// The type of the items.
     type Item;
 
@@ -159,6 +159,7 @@ pub unsafe trait FixedIterator: Sized {
     /// the types show which count is smaller. See [`NatMin`].
     fn zip<J>(self, other: J) -> Zip<Self, J>
     where
+        Self: Sized,
         J: FixedIterator,
         Self::COUNT: NatMin<J::COUNT>,
     {
@@ -179,6 +180,7 @@ pub unsafe trait FixedIterator: Sized {
     /// labeled number. So no item is left over on either side.
     fn zip_exact<J>(self, other: J) -> ZipExact<Self, J>
     where
+        Self: Sized,
         J: FixedIterator<COUNT = Self::COUNT>,
     {
         ZipExact { a: self, b: other }
@@ -188,6 +190,7 @@ pub unsafe trait FixedIterator: Sized {
     /// of the two counts.
     fn chain<J>(self, other: J) -> Chain<Self, J>
     where
+        Self: Sized,
         J: FixedIterator<Item = Self::Item>,
         Self::COUNT: NatAdd<J::COUNT>,
     {
@@ -202,6 +205,7 @@ pub unsafe trait FixedIterator: Sized {
     /// Calls `f` on each item and yields what `f` returns.
     fn map<B, F>(self, f: F) -> Map<Self, F>
     where
+        Self: Sized,
         F: FnMut(Self::Item) -> B,
     {
         Map { iter: self, f }
@@ -227,6 +231,7 @@ pub unsafe trait FixedIterator: Sized {
     #[inline(always)]
     fn flat_map<U, F>(self, f: F) -> Flatten<Map<Self, F>, U::IntoFixedIter>
     where
+        Self: Sized,
         F: FnMut(Self::Item) -> U,
         U: IntoFixedIterator,
         U::COUNT: Static,
@@ -259,6 +264,7 @@ pub unsafe trait FixedIterator: Sized {
     #[inline(always)]
     fn flatten(self) -> Flatten<Self, <Self::Item as IntoFixedIterator>::IntoFixedIter>
     where
+        Self: Sized,
         Self::Item: IntoFixedIterator,
         <Self::Item as IntoFixedIterator>::COUNT: Static,
         Self::COUNT: NatMul<<Self::Item as IntoFixedIterator>::COUNT>,
@@ -277,7 +283,7 @@ pub unsafe trait FixedIterator: Sized {
     /// Clones each item, for items that are references.
     fn cloned<'a, T>(self) -> Cloned<Self>
     where
-        Self: FixedIterator<Item = &'a T>,
+        Self: Sized + FixedIterator<Item = &'a T>,
         T: Clone + 'a,
     {
         Cloned { iter: self }
@@ -286,14 +292,17 @@ pub unsafe trait FixedIterator: Sized {
     /// Copies each item, for items that are references.
     fn copied<'a, T>(self) -> Copied<Self>
     where
-        Self: FixedIterator<Item = &'a T>,
+        Self: Sized + FixedIterator<Item = &'a T>,
         T: Copy + 'a,
     {
         Copied { iter: self }
     }
 
     /// Pairs each item with its index.
-    fn enumerate(self) -> Enumerate<Self> {
+    fn enumerate(self) -> Enumerate<Self>
+    where
+        Self: Sized,
+    {
         Enumerate {
             front: 0,
             back: self.count().value(),
@@ -327,7 +336,10 @@ pub unsafe trait FixedIterator: Sized {
     /// assert_eq!(dot(), 1 * 0 + 2 * 10 + 3 * 20);
     /// # }
     /// ```
-    fn indexed(self) -> Indexed<Self, Self::COUNT> {
+    fn indexed(self) -> Indexed<Self, Self::COUNT>
+    where
+        Self: Sized,
+    {
         Indexed {
             indices: indices(self.count()),
             iter: self,
@@ -337,7 +349,7 @@ pub unsafe trait FixedIterator: Sized {
     /// Yields the items in reverse order.
     fn rev(self) -> Rev<Self>
     where
-        Self: DoubleEndedFixedIterator,
+        Self: Sized + DoubleEndedFixedIterator,
     {
         Rev { iter: self }
     }
@@ -349,6 +361,7 @@ pub unsafe trait FixedIterator: Sized {
     /// Stopping early would change the count.
     fn scan<St, B, F>(self, initial_state: St, f: F) -> Scan<Self, St, F>
     where
+        Self: Sized,
         F: FnMut(&mut St, Self::Item) -> B,
     {
         Scan {
@@ -416,6 +429,7 @@ pub unsafe trait FixedIterator: Sized {
     /// ```
     fn take<P>(self, n: P) -> Take<Self, P::N>
     where
+        Self: Sized,
         Self::COUNT: NatInc,
         P: Within<U0, Inc<Self::COUNT>>,
         P::N: Nat,
@@ -467,6 +481,7 @@ pub unsafe trait FixedIterator: Sized {
     /// ```
     fn skip<P>(self, n: P) -> Skip<Self, Diff<Self::COUNT, P::N>>
     where
+        Self: Sized,
         Self::COUNT: NatInc + NatSub<P::N>,
         P: Within<U0, Inc<Self::COUNT>>,
         P::N: Nat,
@@ -511,6 +526,7 @@ pub unsafe trait FixedIterator: Sized {
     #[allow(unsafe_code)]
     fn position<F>(mut self, mut pred: F) -> Option<InRange<U0, usize, Self::COUNT>>
     where
+        Self: Sized,
         F: FnMut(Self::Item) -> bool,
     {
         let count = self.count();
@@ -551,6 +567,7 @@ pub unsafe trait FixedIterator: Sized {
     #[cfg_attr(not(feature = "alloc"), doc = "[`Array`]: crate::array")]
     fn collect<C>(self) -> C
     where
+        Self: Sized,
         C: FromFixedIterator<Self::Item, Self::COUNT>,
     {
         C::from_fixed_iter(self)
@@ -573,7 +590,7 @@ pub unsafe trait FixedIterator: Sized {
     #[cfg(feature = "alloc")]
     fn collect_unzip<A, B, FromA, FromB>(self) -> (FromA, FromB)
     where
-        Self: FixedIterator<Item = (A, B)>,
+        Self: Sized + FixedIterator<Item = (A, B)>,
         Self::COUNT: Nat,
         FromA: FromFixedIterator<A, Self::COUNT>,
         FromB: FromFixedIterator<B, Self::COUNT>,
@@ -627,6 +644,7 @@ pub unsafe trait FixedIterator: Sized {
     #[allow(unsafe_code, clippy::type_complexity)]
     fn collect_flatten<Out>(self) -> Out
     where
+        Self: Sized,
         Self::Item: IntoFixedIterator,
         Self::COUNT: NatMul<<Self::Item as IntoFixedIterator>::COUNT>,
         Out: FromFixedIterator<
@@ -717,6 +735,39 @@ pub unsafe trait DoubleEndedFixedIterator: FixedIterator {
     /// times in total.
     #[allow(unsafe_code)]
     unsafe fn next_back_unchecked(&mut self) -> Self::Item;
+}
+
+// SAFETY: the box holds the iterator, and each method calls the same method on
+// it, so the box makes its promises.
+#[cfg(feature = "alloc")]
+#[allow(unsafe_code)]
+unsafe impl<I: FixedIterator + ?Sized> FixedIterator for alloc::boxed::Box<I> {
+    type Item = I::Item;
+    type COUNT = I::COUNT;
+
+    #[inline(always)]
+    fn count(&self) -> I::COUNT {
+        (**self).count()
+    }
+
+    #[inline(always)]
+    unsafe fn next_unchecked(&mut self) -> I::Item {
+        // SAFETY: the caller keeps to the count, which is the boxed one.
+        unsafe { (**self).next_unchecked() }
+    }
+}
+
+// SAFETY: as for `FixedIterator`, from the back.
+#[cfg(feature = "alloc")]
+#[allow(unsafe_code)]
+unsafe impl<I: DoubleEndedFixedIterator + ?Sized> DoubleEndedFixedIterator
+    for alloc::boxed::Box<I>
+{
+    #[inline(always)]
+    unsafe fn next_back_unchecked(&mut self) -> I::Item {
+        // SAFETY: as for `next_unchecked`.
+        unsafe { (**self).next_back_unchecked() }
+    }
 }
 
 /// A value that turns into a [`FixedIterator`], as an [`IntoIterator`] turns

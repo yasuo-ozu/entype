@@ -6,8 +6,8 @@ use entype::algebra::*;
 use entype::array::Array;
 use entype::entype;
 use entype::iter::{
-    Counted, Fixed, FixedIterator, IntoFixedIterator, empty, indices, indices_in, once, range,
-    repeat, repeat_with,
+    Counted, DoubleEndedFixedIterator, Fixed, FixedIterator, IntoFixedIterator, empty, indices,
+    indices_in, once, range, repeat, repeat_with,
 };
 use entype::nat::Nat;
 
@@ -691,4 +691,38 @@ fn a_caught_panic_ends_the_iterator() {
     assert!(it.next_back().is_none());
     assert!(it.next().is_none());
     assert_eq!(it.len(), 0);
+}
+
+/// The count of a `dyn FixedIterator` is in its type, as for any other.
+fn count_of_dyn(it: &dyn FixedIterator<Item = u32, COUNT = U3>) -> usize {
+    it.count().value()
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn a_boxed_dyn_fixed_iterator_is_one_too() {
+    let mut it: Box<dyn FixedIterator<Item = u32, COUNT = U3>> =
+        Box::new(range(Z, U3::default()).map(|i| i as u32 * 10));
+    assert_eq!(count_of_dyn(&*it), 3);
+    assert!(!it.is_empty());
+    let mut rest = Vec::new();
+    // SAFETY: three calls, for a count of three, on a box not passed on.
+    unsafe {
+        rest.push(it.next_unchecked());
+        rest.push(it.next_unchecked());
+        rest.push(it.next_unchecked());
+    }
+    assert_eq!(rest, [0, 10, 20]);
+
+    // The box itself is a `FixedIterator`, so the adapters take it.
+    let it: Box<dyn FixedIterator<Item = u32, COUNT = U3>> =
+        Box::new(range(Z, U3::default()).map(|i| i as u32));
+    let a: Array<U3, u32> = it.map(|x| x + 1).collect();
+    assert_eq!(a[..], [1, 2, 3]);
+
+    // And a double-ended one from the back.
+    let it: Box<dyn DoubleEndedFixedIterator<Item = usize, COUNT = U3>> =
+        Box::new(range(Z, U3::default()));
+    let a: Array<U3, usize> = it.rev().collect();
+    assert_eq!(a[..], [2, 1, 0]);
 }

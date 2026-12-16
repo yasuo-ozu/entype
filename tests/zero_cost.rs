@@ -127,7 +127,7 @@ fn sources(a: Array<U3, u32>) -> Array<U5, u32> {
         .zip_exact(a.into_fixed_iter())
         .map(|(i, x)| x.wrapping_mul(i as u32))
         .chain(once(7))
-        .chain(repeat(1, U1::default()))
+        .chain(repeat(1).take(U1::default()))
         .collect()
 }
 

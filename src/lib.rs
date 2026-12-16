@@ -252,4 +252,9 @@ mod sealed {
     impl<N: crate::nat::Nat> ProofSeal for N {}
     impl ProofSeal for usize {}
     impl ProofSeal for crate::algebra::Inf {}
+
+    /// The seal of `iter::Count`: every number and `Inf`.
+    pub trait CountSeal {}
+    impl<N: crate::nat::Nat> CountSeal for N {}
+    impl CountSeal for crate::algebra::Inf {}
 }

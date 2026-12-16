@@ -7,7 +7,7 @@ use entype::array::Array;
 use entype::entype;
 use entype::iter::{
     Counted, DoubleEndedFixedIterator, Fixed, FixedIterator, IntoFixedIterator, empty, indices,
-    indices_in, once, range, repeat, repeat_with,
+    indices_in, once, range, repeat, repeat_with, successors,
 };
 use entype::nat::Nat;
 
@@ -391,9 +391,10 @@ fn collect_unzip_splits_pairs_into_two_arrays_of_the_count() {
     assert_eq!(right, b);
 }
 
-/// Sums anything that turns into a `FixedIterator` of `u32`s. Generic code
-/// goes through `Counted`: `IntoIterator` is implemented per type.
-fn total<I: IntoFixedIterator<Item = u32>>(items: I) -> u32 {
+/// Sums anything that turns into a `FixedIterator` of `u32`s that ends.
+/// Generic code goes through `Counted`: `IntoIterator` is implemented per
+/// type.
+fn total<I: IntoFixedIterator<Item = u32, COUNT: Nat>>(items: I) -> u32 {
     Counted::new(items.into_fixed_iter()).sum()
 }
 
@@ -438,7 +439,8 @@ fn into_iterator_goes_through_into_fixed_iterator() {
 
 #[test]
 fn sources_have_their_counts_in_the_type() {
-    let r: Array<U3, char> = repeat('x', U3::default()).collect();
+    same_type(repeat('x').count(), Inf);
+    let r: Array<U3, char> = repeat('x').take(U3::default()).collect();
     assert_eq!(r.iter().collect::<String>(), "xxx");
     same_type(once(1).count(), U1::default());
     same_type(empty::<i32>().count(), U0::default());
@@ -500,7 +502,7 @@ fn flatten_multiplies_the_counts() {
     assert_eq!(refs, cells);
 
     let pairs: Array<U6, usize> = range(U0::default(), U3::default())
-        .flat_map(|i| repeat(i, U2::default()))
+        .flat_map(|i| repeat(i).take(U2::default()))
         .collect();
     assert_eq!(
         pairs.iter().copied().collect::<Vec<_>>(),
@@ -594,7 +596,7 @@ fn collect_flatten_takes_a_labeled_inner_count() {
 
     // Through `map`: `repeat` with a labeled count.
     let cells: Array<_, _> = range(U0::default(), n)
-        .map(|i| repeat(i, m))
+        .map(|i| repeat(i).take(m))
         .collect_flatten();
     assert_eq!(
         cells.iter().copied().collect::<Vec<_>>(),
@@ -637,29 +639,26 @@ fn collect_flatten_of_nothing_is_empty() {
 #[entype]
 fn repeat_with_calls_once_per_item_in_order() {
     let mut calls = 0;
-    let squares: Array<U3, i32> = repeat_with(
-        || {
-            calls += 1;
-            calls * calls
-        },
-        U3::default(),
-    )
+    let squares: Array<U3, i32> = repeat_with(|| {
+        calls += 1;
+        calls * calls
+    })
+    .take(U3::default())
     .collect();
     assert_eq!(squares.iter().copied().collect::<Vec<_>>(), [1, 4, 9]);
     assert_eq!(calls, 3);
-    same_type(repeat_with(|| 0, U5::default()).count(), U5::default());
+    same_type(repeat_with(|| 0).count(), Inf);
+    same_type(repeat_with(|| 0).take(U5::default()).count(), U5::default());
 
     {
         let n = entype!(4);
         let m = entype!(2);
         let mut next = 0;
-        let a: Array<_, _> = repeat_with(
-            || {
-                next += 1;
-                next
-            },
-            n,
-        )
+        let a: Array<_, _> = repeat_with(|| {
+            next += 1;
+            next
+        })
+        .take(n)
         .collect();
         same_type(a.dim(), n);
         assert_eq!(a.iter().copied().collect::<Vec<_>>(), [1, 2, 3, 4]);
@@ -668,13 +667,11 @@ fn repeat_with_calls_once_per_item_in_order() {
         let mut k = 0;
         let grid: Array<_, _> = range(U0::default(), n)
             .map(|_| {
-                repeat_with(
-                    || {
-                        k += 1;
-                        k
-                    },
-                    m,
-                )
+                repeat_with(|| {
+                    k += 1;
+                    k
+                })
+                .take(m)
                 .collect::<Array<_, _>>()
             })
             .collect_flatten();
@@ -707,6 +704,74 @@ fn a_caught_panic_ends_the_iterator() {
     assert!(it.next_back().is_none());
     assert!(it.next().is_none());
     assert_eq!(it.len(), 0);
+}
+
+#[test]
+#[entype]
+fn an_endless_iterator_gets_a_count_from_take_or_zip() {
+    // `take` takes any number of items, labeled ones too.
+    let n = entype!(3);
+    let a: Array<_, char> = repeat('x').take(n).collect();
+    same_type(a.dim(), n);
+    assert!(!repeat('x').is_empty());
+
+    // `zip` stops at the end of the one that ends, on either side.
+    let b: Array<_, (usize, char)> = range(Z, n).zip(repeat('y')).collect();
+    same_type(b.dim(), n);
+    assert_eq!(b[..], [(0, 'y'), (1, 'y'), (2, 'y')]);
+    let c: Array<U2, (char, usize)> = repeat('z').zip(range(Z, U2::default())).collect();
+    assert_eq!(c[..], [('z', 0), ('z', 1)]);
+
+    // Two that never end make one that never ends.
+    let both = repeat(1).zip(successors(0, |x| x + 1));
+    same_type(both.count(), Inf);
+    let d: Array<U3, (i32, i32)> = both.take(U3::default()).collect();
+    assert_eq!(d[..], [(1, 0), (1, 1), (1, 2)]);
+
+    // The adapters that keep the count keep `Inf`.
+    let e = successors(1u32, |x| x * 2).map(|x| x + 1).enumerate();
+    same_type(e.count(), Inf);
+    let e: Array<U3, (usize, u32)> = e.take(U3::default()).collect();
+    assert_eq!(e[..], [(0, 2), (1, 3), (2, 5)]);
+    let sums: Array<U4, u32> = repeat(1u32)
+        .scan(0, |total, x| {
+            *total += x;
+            *total
+        })
+        .take(U4::default())
+        .collect();
+    assert_eq!(sums[..], [1, 2, 3, 4]);
+}
+
+#[test]
+#[entype]
+fn chain_and_skip_with_an_endless_iterator() {
+    // A finite one, then an endless one: `3 + Inf` is `Inf`, and `take` pads.
+    let a: Array<U3, u32> = range(Z, U3::default()).map(|i| i as u32 + 1).collect();
+    let padded = a.into_fixed_iter().chain(repeat(0));
+    same_type(padded.count(), Inf);
+    let padded: Array<U5, u32> = padded.take(U5::default()).collect();
+    assert_eq!(padded[..], [1, 2, 3, 0, 0]);
+
+    // `skip` of any number leaves `Inf`.
+    let n = entype!(2);
+    let rest = successors(1u32, |x| x * 2).skip(n);
+    same_type(rest.count(), Inf);
+    let rest: Array<U3, u32> = rest.take(U3::default()).collect();
+    assert_eq!(rest[..], [4, 8, 16]);
+}
+
+#[test]
+fn successors_calls_succ_once_per_item() {
+    let mut calls = 0;
+    let a: Array<U4, u64> = successors(1u64, |&x| {
+        calls += 1;
+        x * 10
+    })
+    .take(U4::default())
+    .collect();
+    assert_eq!(a[..], [1, 10, 100, 1000]);
+    assert_eq!(calls, 4);
 }
 
 /// The count of a `dyn FixedIterator` is in its type, as for any other.

@@ -17,37 +17,32 @@
 //!
 //! # Example
 //!
-//! What [`dot`](Matrix::dot) returns depends on what the types know about the
-//! inner dimensions:
+//! [`dot`](Matrix::dot) takes a matrix whose rows have the type of this one's
+//! columns, so the inner sizes are one number and the product cannot fail:
 //!
 //! ```
 //! # #[cfg(feature = "alloc")] {
-//! use core::convert::Infallible;
 //! use entype::algebra::{U1, U2, U3};
-//! use entype::array::LengthMismatch;
 //! use entype::matrix::Matrix;
 //! use entype::nat::Nat;
 //!
-//! // Static numbers: 2×3 · 3×2 is 2×2, and it cannot fail.
+//! // Static numbers: 2×3 · 3×2 is 2×2.
 //! let a = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| r * 3 + c);
 //! let b = Matrix::from_fn_with(U3::default(), U2::default(), |r, c| r * 2 + c);
-//! let p: Result<_, Infallible> = a.dot(&b);
-//! assert_eq!(*p.unwrap().at(U1, U1), 40);
+//! assert_eq!(*a.dot(&b).at(U1, U1), 40);
 //!
-//! // Labeled numbers: rows×cols · cols×rows is rows×rows, and it cannot fail.
+//! // Labeled numbers: rows×cols · cols×rows is rows×rows. `m.dot(&m)` does
+//! // not compile: `cols` and `rows` are two numbers.
 //! # #[cfg(feature = "macros")] {
 //! #[entype::entype]
-//! fn labeled(r: usize, c: usize) -> (usize, bool) {
+//! fn labeled(r: usize, c: usize) -> usize {
 //!     let rows = entype!(r);
 //!     let cols = entype!(c);
 //!     let m = Matrix::from_fn_with(rows, cols, |r, c| r + c);
 //!     let t = Matrix::from_fn_with(cols, rows, |r, c| r * c);
-//!     let s: Result<_, Infallible> = m.dot(&t);
-//!     // Different labels: the inner dimensions are checked at run time.
-//!     let bad: Result<_, LengthMismatch> = m.dot(&m);
-//!     (s.unwrap().cols().value(), bad.is_err())
+//!     m.dot(&t).cols().value()
 //! }
-//! assert_eq!(labeled(2, 3), (2, true));
+//! assert_eq!(labeled(2, 3), 2);
 //! # }
 //!
 //! // `kron` multiplies the dimensions: 2×3 ⊗ 3×2 is 6×6.
@@ -58,8 +53,8 @@
 
 #![cfg(feature = "alloc")]
 
-use crate::algebra::{Min, NatCmp, NatMin, NatMul, Prod, U0};
-use crate::array::{Array, Iter, IterMut, ZipOutcome};
+use crate::algebra::{Min, NatMin, NatMul, Prod, U0};
+use crate::array::{Array, Iter, IterMut};
 use crate::iter::{FixedIterator, FromFixedIterator, IntoFixedIterator};
 use crate::nat::{Nat, Static};
 use crate::proof::{Side, Within};
@@ -94,11 +89,8 @@ where
     ///
     /// If `rows * cols` overflows `usize`. Only labeled numbers can cause
     /// this.
-    pub fn from_fn_with(rows: R, cols: C, mut f: impl FnMut(usize, usize) -> T) -> Self {
-        let width = cols.value();
-        // With no columns there are no cells, so `f` and this division never
-        // run.
-        let cells = Array::build(rows * cols, |k| f(k / width, k % width));
+    pub fn from_fn_with(rows: R, cols: C, f: impl FnMut(usize, usize) -> T) -> Self {
+        let cells = Array::build(rows * cols, by_index(cols.value(), f));
         Matrix { rows, cols, cells }
     }
 
@@ -182,17 +174,10 @@ where
         I: IntoFixedIterator<Item = T, COUNT = Min<R, C>>,
         T: Default,
     {
-        let mut diag = diag.into_fixed_iter();
-        Matrix::from_fn_with(rows, cols, |r, c| {
-            if r == c {
-                // SAFETY: row by row, the cells `(k, k)` come once each, in
-                // order of `k`, and there are as many as the smaller count:
-                // the count of `diag`, which came by value.
-                unsafe { diag.next_unchecked() }
-            } else {
-                T::default()
-            }
-        })
+        // SAFETY: `from_fn_with` calls the closure once per cell, row by row,
+        // and the diagonal has as many cells as the smaller count: the count
+        // of `diag`, which came by value.
+        Matrix::from_fn_with(rows, cols, unsafe { diag_cells(diag.into_fixed_iter()) })
     }
 
     /// Builds a matrix in a box, calling `f(row, column)` for each element,
@@ -204,7 +189,7 @@ where
     /// If `rows * cols` overflows `usize`. Only labeled numbers can cause
     /// this.
     #[allow(unsafe_code)]
-    fn from_fn_with_boxed(rows: R, cols: C, mut f: impl FnMut(usize, usize) -> T) -> Box<Self> {
+    fn from_fn_with_boxed(rows: R, cols: C, f: impl FnMut(usize, usize) -> T) -> Box<Self> {
         let width = cols.value();
         let len = rows * cols;
         let mut matrix = Box::<Self>::new_uninit();
@@ -217,9 +202,7 @@ where
             (&raw mut (*ptr).rows).write(rows);
             (&raw mut (*ptr).cols).write(cols);
             let cells = &mut *(&raw mut (*ptr).cells).cast::<MaybeUninit<Array<Prod<R, C>, T>>>();
-            // With no columns there are no cells, so `f` and this division
-            // never run.
-            Array::write_from_fn(cells, len, |k| f(k / width, k % width));
+            Array::write_from_fn(cells, len, by_index(width, f));
             matrix.assume_init()
         }
     }
@@ -255,15 +238,9 @@ where
         I: IntoFixedIterator<Item = T, COUNT = Min<R, C>>,
         T: Default,
     {
-        let mut diag = diag.into_fixed_iter();
-        Matrix::from_fn_with_boxed(rows, cols, |r, c| {
-            if r == c {
-                // SAFETY: as for `from_diag`.
-                unsafe { diag.next_unchecked() }
-            } else {
-                T::default()
-            }
-        })
+        // SAFETY: as for `from_diag`: `from_fn_with_boxed` calls the closure
+        // once per cell, row by row.
+        Matrix::from_fn_with_boxed(rows, cols, unsafe { diag_cells(diag.into_fixed_iter()) })
     }
 
     /// Moves the cells into a matrix whose dimensions have the types `R2` and
@@ -389,6 +366,35 @@ where
     }
 }
 
+/// `f`, called with the index of a cell instead of its row and column, for a
+/// matrix of `width` columns stored row by row. With no columns there are no
+/// cells, so it never runs, and never divides by zero.
+fn by_index<T>(width: usize, mut f: impl FnMut(usize, usize) -> T) -> impl FnMut(usize) -> T {
+    move |k| f(k / width, k % width)
+}
+
+/// The cells of [`Matrix::from_diag`], row by row: the items of `diag` on the
+/// diagonal, and `T::default()` elsewhere.
+///
+/// # Safety
+///
+/// The result is called once per cell, row by row, of a matrix whose diagonal
+/// has `diag.count()` cells, and `diag` has not been advanced.
+#[allow(unsafe_code)]
+unsafe fn diag_cells<T: Default, I: FixedIterator<Item = T>>(
+    mut diag: I,
+) -> impl FnMut(usize, usize) -> T {
+    move |r, c| {
+        if r == c {
+            // SAFETY: row by row, the cells `(k, k)` come once each, in order
+            // of `k`, and the caller makes them `diag.count()` in all.
+            unsafe { diag.next_unchecked() }
+        } else {
+            T::default()
+        }
+    }
+}
+
 impl<R, C, T> Matrix<R, C, T>
 where
     R: Static + NatMul<C>,
@@ -420,18 +426,28 @@ where
     /// The check runs when the code is built, like every `const` check on a
     /// generic parameter. So `cargo build` reports the error, but `cargo check`
     /// does not.
-    pub fn new<const RN: usize, const CN: usize>(rows: [[T; CN]; RN]) -> Self {
+    // Zero cost: the nested array moves in as it is. `tests/zero_cost.rs`
+    // checks it.
+    #[allow(unsafe_code)]
+    pub fn new<const RN: usize, const CN: usize>(rows: [[T; CN]; RN]) -> Self
+    where
+        Prod<R, C>: Static,
+    {
         const {
             assert!(
                 R::USIZE == RN && C::USIZE == CN,
                 "the Rust array's lengths are not the `Matrix`'s"
             );
         }
-        let mut items = rows.into_iter().flatten();
-        // `RN * CN` items, checked above, so `next` never gives `None`.
-        Matrix::from_fn_with(R::default(), C::default(), |_, _| {
-            items.next().expect("RN * CN items")
-        })
+        // SAFETY: `[[T; CN]; RN]` lays out its `RN * CN` elements in a row,
+        // row by row, as `[T; RN * CN]` does. `RN` and `CN` are `R` and `C`,
+        // checked above, and the static number `Prod<R, C>` is `R * C`.
+        let cells = unsafe { Array::cast_from(rows) };
+        Matrix {
+            rows: R::default(),
+            cols: C::default(),
+            cells,
+        }
     }
 }
 
@@ -441,64 +457,42 @@ where
     C: Nat,
     T: Add<Output = T> + Mul<Output = T> + Default + Clone,
 {
-    /// Returns the matrix product: `(R × C) · (K × C2)` is `R × C2`.
+    /// Returns the matrix product: `(R × C) · (C × C2)` is `R × C2`.
     ///
-    /// # Errors
-    ///
-    /// Returns an error if `self` has a different number of columns than
-    /// `other` has rows. This is checked at run time. If the types prove them
-    /// different, the call does not compile.
-    ///
-    /// - When the types prove `C` and `K` equal, the error type is
-    ///   [`Infallible`](core::convert::Infallible), so the call cannot fail.
-    /// - Otherwise the error type is
-    ///   [`LengthMismatch`](crate::array::LengthMismatch).
+    /// The rows of `other` have the type `C` of the columns of `self`, so they
+    /// are one number: the product cannot fail, and nothing is checked at run
+    /// time. Where the types do not show that, check it on purpose first, as
+    /// with [`if_equal`](crate::scope::if_equal).
     ///
     /// ```
     /// # #[cfg(feature = "alloc")] {
-    /// use core::convert::Infallible;
     /// use entype::algebra::{U0, U2, U3};
     /// use entype::matrix::Matrix;
     ///
     /// let a = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| (r * 3 + c) as i32);
     /// let b = Matrix::from_fn_with(U3::default(), U2::default(), |r, c| (r * 2 + c) as i32);
-    /// let p: Result<_, Infallible> = a.dot(&b);
-    /// assert_eq!(*p.unwrap().at(U0, U0), 10);
+    /// assert_eq!(*a.dot(&b).at(U0, U0), 10);
     /// # }
     /// ```
     #[allow(unsafe_code)]
-    pub fn dot<K, C2>(
-        &self,
-        other: &Matrix<K, C2, T>,
-    ) -> Result<Matrix<R, C2, T>, <<C as NatCmp<K>>::Out as ZipOutcome>::Error>
+    pub fn dot<C2>(&self, other: &Matrix<C, C2, T>) -> Matrix<R, C2, T>
     where
-        K: NatMul<C2>,
+        C: NatMul<C2>,
         C2: Nat,
         R: NatMul<C2>,
-        C: NatCmp<K>,
-        <C as NatCmp<K>>::Out: ZipOutcome,
     {
         let inner = self.cols.value();
-        let theirs = other.rows.value();
-        if inner != theirs {
-            return Err(<<C as NatCmp<K>>::Out as ZipOutcome>::mismatch(
-                inner, theirs,
-            ));
-        }
-        Ok(Matrix::from_fn_with(
-            self.rows,
-            other.cols,
-            |row, column| {
-                (0..inner).fold(T::default(), |acc, k| {
-                    // SAFETY: `row` and `column` are below the rows of `self`
-                    // and the columns of `other`, as `from_fn_with` gives
-                    // them. `k` is below `inner`: the columns of `self`, and,
-                    // as checked above, the rows of `other`.
-                    let (a, b) = unsafe { (self.cell(row, k), other.cell(k, column)) };
-                    acc + a.clone() * b.clone()
-                })
-            },
-        ))
+        Matrix::from_fn_with(self.rows, other.cols, |row, column| {
+            (0..inner).fold(T::default(), |acc, k| {
+                // SAFETY: `row` and `column` are below the rows of `self`
+                // and the columns of `other`, as `from_fn_with` gives
+                // them. `k` is below `inner`: the columns of `self`, and
+                // the rows of `other`, which have the same type `C`, so
+                // the same value.
+                let (a, b) = unsafe { (self.cell(row, k), other.cell(k, column)) };
+                acc + a.clone() * b.clone()
+            })
+        })
     }
 }
 
@@ -545,6 +539,8 @@ where
 
 /// Indexes the matrix by `(row, column)`, as [`at`](Matrix::at) does: by
 /// evidence that each index is below its count, with no bounds check.
+// Zero cost: a multiply, an add and a load, with no bounds check.
+// `tests/zero_cost.rs` checks it for static and run-time shapes.
 impl<R, C, T, P, Q> core::ops::Index<(P, Q)> for Matrix<R, C, T>
 where
     R: NatMul<C>,
@@ -560,6 +556,7 @@ where
     }
 }
 
+// Zero cost, as for `Index`.
 impl<R, C, T, P, Q> core::ops::IndexMut<(P, Q)> for Matrix<R, C, T>
 where
     R: NatMul<C>,

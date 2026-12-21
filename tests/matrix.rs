@@ -1,13 +1,13 @@
 //! Matrices whose shapes are computed rather than checked.
 #![cfg(all(feature = "alloc", feature = "macros"))]
 
-use core::convert::Infallible;
 use entype::algebra::*;
 use entype::array::*;
 use entype::entype;
 use entype::matrix::*;
 use entype::nat::*;
 use entype::proof::{InRange, Side, UsizeBounds};
+use entype::scope::if_equal;
 
 fn same_type<T>(_: T, _: T) {}
 
@@ -24,9 +24,8 @@ fn a_static_product_has_a_static_shape() {
     let b = Matrix::<U3, U2, i32>::from_fn_with(U3::default(), U2::default(), |r, c| {
         (r * 2 + c) as i32
     });
-    // Static dimensions pin the shared one, so the error type is `Infallible`.
-    let p: Result<Matrix<U2, U2, i32>, Infallible> = a.dot(&b);
-    let p = p.unwrap();
+    // The shared dimension is `U3` on both sides.
+    let p: Matrix<U2, U2, i32> = a.dot(&b);
     // [[0,1,2],[3,4,5]] * [[0,1],[2,3],[4,5]] = [[10,13],[28,40]]
     assert_eq!(*p.at(U0, U0), 10);
     assert_eq!(*p.at(U0, U1), 13);
@@ -97,38 +96,25 @@ fn equality_compares_the_cells() {
 
 #[test]
 #[entype]
-fn a_product_reports_a_shared_dimension_its_type_does_not_fix() {
+fn a_shared_dimension_of_two_labels_is_checked_on_purpose() {
+    // The inner sizes have different labels, so `dot` does not compile until
+    // a check at run time shows them equal. `if_equal` makes that check.
     let rows = entype!(2);
     let cols = entype!(3);
     let four = entype!(4);
     let three = entype!(3);
-    // The inner dimensions have different labels, so the types cannot
-    // relate them: 3 on the left and 4 on the right. The error type says
-    // so: it is a real error, not `Infallible`.
     let left = Matrix::from_fn_with(rows, cols, |r, c| (r * 3 + c) as i32);
-    let right = Matrix::from_fn_with(four, rows, |r, c| (r * 2 + c) as i32);
-    let err: LengthMismatch = left.dot(&right).unwrap_err();
-    assert_eq!(err, LengthMismatch { left: 3, right: 4 });
 
-    // And when the two happen to agree, it succeeds.
+    // 3 and 4 differ, so there is no product.
+    let wrong = Matrix::from_fn_with(four, rows, |r, c| (r * 2 + c) as i32);
+    assert!(if_equal(cols, four, |rw| left.dot(&rw.matrix(wrong))).is_none());
+
+    // 3 and 3 agree: with `three` replaced by `cols`, the product is
+    // `rows` by `rows`.
     let right = Matrix::from_fn_with(three, rows, |r, c| (r * 2 + c) as i32);
-    assert!(left.dot(&right).is_ok());
-}
-
-#[test]
-#[entype]
-fn differently_named_shared_dimensions_are_checked_but_allowed() {
-    // Two names the types cannot relate: the product is still expressible, and
-    // the error type is a real one.
-    let a = entype!(2);
-    let b = entype!(3);
-    let c = entype!(3);
-    let d = entype!(2);
-    let left = Matrix::from_fn_with(a, b, |r, c| (r * 3 + c) as i32);
-    let right = Matrix::from_fn_with(c, d, |r, c| (r * 2 + c) as i32);
-    let p = left.dot(&right).expect("3 == 3 at run time");
-    assert_eq!(p.rows().value(), 2);
-    assert_eq!(p.cols().value(), 2);
+    let p = if_equal(cols, three, |rw| left.dot(&rw.matrix(right))).expect("3 == 3");
+    same_type(p.rows(), rows);
+    same_type(p.cols(), rows);
 }
 
 #[test]
@@ -140,32 +126,9 @@ fn a_named_shared_dimension_needs_no_check() {
     let inner = entype!(3);
     let left = Matrix::from_fn_with(rows, inner, |r, c| (r * 3 + c) as i32);
     let right = Matrix::from_fn_with(inner, rows, |r, c| (r * 2 + c) as i32);
-    let p: Result<_, Infallible> = left.dot(&right);
-    let p = p.unwrap();
+    let p = left.dot(&right);
     assert_eq!(p.rows().value(), 2);
     assert_eq!(p.cols().value(), 2);
-}
-
-#[test]
-#[entype]
-fn a_half_decided_shared_dimension_still_keeps_a_real_error() {
-    // `ZipOutcome`'s half-decided rows. `r <= r + c` because `c` may be zero:
-    // "not greater" is not "equal", so the error must stay real. If `AtMost`
-    // gained `Error = Infallible`, a genuine mismatch would take the
-    // uninhabited branch and fire `unreachable!()`.
-    let r = entype!(2);
-    let c = entype!(3);
-    let one = U1::default();
-
-    let narrow = Matrix::from_fn_with(one, r, |_, _| 1);
-    let tall = Matrix::from_fn_with(r.nat_add(c), one, |_, _| 1);
-    let err: LengthMismatch = narrow.dot(&tall).unwrap_err(); // AtMost
-    assert_eq!(err, LengthMismatch { left: 2, right: 5 });
-
-    let wide = Matrix::from_fn_with(one, r.nat_add(c), |_, _| 1);
-    let short = Matrix::from_fn_with(r, one, |_, _| 1);
-    let err: LengthMismatch = wide.dot(&short).unwrap_err(); // AtLeast
-    assert_eq!(err, LengthMismatch { left: 5, right: 2 });
 }
 
 #[test]

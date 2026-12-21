@@ -224,44 +224,57 @@ impl<'r, D: Nat, T> ArrayMut<'r, D, T> {
 
     /// The first element. As for [`Array::first`](crate::array::Array::first), it compiles only where
     /// the types prove `D >= 1`, so there is no check at run time.
-    #[allow(unsafe_code)]
     pub fn first(&self) -> &T
     where
         D: NatSub<U1>,
     {
-        // SAFETY: the types prove `D >= 1`, so element 0 is there.
-        unsafe { (**self).get_unchecked(0) }
+        self.as_array_ref().first()
     }
 
     /// The first element, mutably. See [`first`](Self::first).
-    #[allow(unsafe_code)]
     pub fn first_mut(&mut self) -> &mut T
     where
         D: NatSub<U1>,
     {
-        // SAFETY: as for `first`.
-        unsafe { (**self).get_unchecked_mut(0) }
+        self.reborrow().into_first()
     }
 
     /// The last element. See [`first`](Self::first).
-    #[allow(unsafe_code)]
     pub fn last(&self) -> &T
     where
         D: NatSub<U1>,
     {
-        // SAFETY: the types prove `D >= 1`, so element `D - 1` is there.
-        unsafe { (**self).get_unchecked(self.len().wrapping_sub(1)) }
+        self.as_array_ref().last()
     }
 
     /// The last element, mutably. See [`first`](Self::first).
-    #[allow(unsafe_code)]
     pub fn last_mut(&mut self) -> &mut T
     where
         D: NatSub<U1>,
     {
-        let last = self.len().wrapping_sub(1);
-        // SAFETY: as for `last`.
-        unsafe { (**self).get_unchecked_mut(last) }
+        self.reborrow().into_last()
+    }
+
+    /// The first element, mutably, for all of `'r`.
+    #[allow(unsafe_code)]
+    pub(crate) fn into_first(self) -> &'r mut T
+    where
+        D: NatSub<U1>,
+    {
+        // SAFETY: the types prove `D >= 1`, so element 0 is there.
+        unsafe { self.into_cells().get_unchecked_mut(0) }
+    }
+
+    /// The last element, mutably, for all of `'r`.
+    #[allow(unsafe_code)]
+    pub(crate) fn into_last(self) -> &'r mut T
+    where
+        D: NatSub<U1>,
+    {
+        let cells = self.into_cells();
+        let last = cells.len().wrapping_sub(1);
+        // SAFETY: the types prove `D >= 1`, so element `D - 1` is there.
+        unsafe { cells.get_unchecked_mut(last) }
     }
 
     /// Splits this into the first `i` elements and the rest, both borrowed
@@ -286,19 +299,14 @@ impl<'r, D: Nat, T> ArrayMut<'r, D, T> {
 
     /// Iterates over the elements by reference, as
     /// `Array::fixed_iter` does.
-    #[allow(unsafe_code)]
     pub fn fixed_iter(&self) -> Iter<'_, D, T> {
-        // SAFETY: the slice has the `D` elements.
-        unsafe { Iter::new(self, self.dim) }
+        self.as_array_ref().fixed_iter()
     }
 
     /// Iterates over the elements by mutable reference, as
     /// `Array::fixed_iter_mut` does.
-    #[allow(unsafe_code)]
     pub fn fixed_iter_mut(&mut self) -> IterMut<'_, D, T> {
-        let dim = self.dim;
-        // SAFETY: the slice has the `D` elements.
-        unsafe { IterMut::new(self, dim) }
+        self.reborrow().into_fixed_iter()
     }
 
     /// The elements, borrowed mutably for all of `'r`.
@@ -326,20 +334,16 @@ impl<D: Nat, T> core::ops::Deref for ArrayMut<'_, D, T> {
     type Target = [T];
 
     #[inline(always)]
-    #[allow(unsafe_code)]
     fn deref(&self) -> &[T] {
-        // SAFETY: `ptr` points to `D` elements that this borrows.
-        unsafe { core::slice::from_raw_parts(self.ptr, self.dim.value()) }
+        self.as_array_ref().cells()
     }
 }
 
 /// Gives the elements as a mutable slice.
 impl<D: Nat, T> core::ops::DerefMut for ArrayMut<'_, D, T> {
     #[inline(always)]
-    #[allow(unsafe_code)]
     fn deref_mut(&mut self) -> &mut [T] {
-        // SAFETY: `ptr` points to `D` elements that this borrows mutably.
-        unsafe { core::slice::from_raw_parts_mut(self.ptr, self.dim.value()) }
+        self.reborrow().into_cells()
     }
 }
 
@@ -351,7 +355,7 @@ impl<D: Nat, T: Debug> Debug for ArrayRef<'_, D, T> {
 
 impl<D: Nat, T: Debug> Debug for ArrayMut<'_, D, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list().entries(self.iter()).finish()
+        Debug::fmt(&self.as_array_ref(), f)
     }
 }
 
@@ -359,46 +363,10 @@ impl<D: Nat, T: Debug> Debug for ArrayMut<'_, D, T> {
 // `[]`: an element by evidence
 // ---------------------------------------------------------------------------
 
-/// The element of `cells` at `index`, which is evidence that it is less than
-/// `D`.
-///
-/// # Safety
-///
-/// `cells` holds the `D` elements of an array.
-#[allow(unsafe_code)]
-#[inline(always)]
-pub(crate) unsafe fn at_proven<D: Nat, T, P: Within<U0, D>>(cells: &[T], index: P) -> &T {
-    let i = index.n().to_usize();
-    debug_assert!(i < cells.len());
-    // SAFETY: `Within` is sealed, so `index` is a proof checked at run time
-    // that its number or index is below a bound that `NatCmp` puts at or below
-    // `D`, or a number whose type `NatCmp` puts below `D`. Those comparisons
-    // are true: `Nat` is sealed, and each static number has one type (`D0`
-    // needs a tail that is not zero). Every number of type `D` holds the
-    // length, which is the length of `cells`. So `i` is less than it.
-    unsafe { cells.get_unchecked(i) }
-}
-
-/// The element of `cells` at `index`, mutably. See [`at_proven`].
-///
-/// # Safety
-///
-/// As for [`at_proven`].
-#[allow(unsafe_code)]
-#[inline(always)]
-pub(crate) unsafe fn at_proven_mut<D: Nat, T, P: Within<U0, D>>(
-    cells: &mut [T],
-    index: P,
-) -> &mut T {
-    let i = index.n().to_usize();
-    debug_assert!(i < cells.len());
-    // SAFETY: as for `at_proven`.
-    unsafe { cells.get_unchecked_mut(i) }
-}
-
 /// Indexes the elements by evidence that the index is less than `D`, a
 /// [`Within<U0, D>`]: a proof `InRange`, or a number whose type is less than
 /// `D`. There is no check at run time.
+// Zero cost: one load, as for `Array`. `tests/zero_cost.rs` checks it.
 impl<D, T, P> core::ops::Index<P> for ArrayRef<'_, D, T>
 where
     D: Nat,
@@ -407,14 +375,13 @@ where
     type Output = T;
 
     #[inline(always)]
-    #[allow(unsafe_code)]
     fn index(&self, index: P) -> &T {
-        // SAFETY: the slice holds the `D` elements.
-        unsafe { at_proven::<D, T, P>(self, index) }
+        self.get(index)
     }
 }
 
 /// Indexes the elements as for [`ArrayRef`]. There is no check at run time.
+// Zero cost, as for `ArrayRef`.
 impl<D, T, P> core::ops::Index<P> for ArrayMut<'_, D, T>
 where
     D: Nat,
@@ -423,23 +390,20 @@ where
     type Output = T;
 
     #[inline(always)]
-    #[allow(unsafe_code)]
     fn index(&self, index: P) -> &T {
-        // SAFETY: the slice holds the `D` elements.
-        unsafe { at_proven::<D, T, P>(self, index) }
+        self.get(index)
     }
 }
 
+// Zero cost: one store. `tests/zero_cost.rs` checks it.
 impl<D, T, P> core::ops::IndexMut<P> for ArrayMut<'_, D, T>
 where
     D: Nat,
     P: Within<U0, D>,
 {
     #[inline(always)]
-    #[allow(unsafe_code)]
     fn index_mut(&mut self, index: P) -> &mut T {
-        // SAFETY: the slice holds the `D` elements.
-        unsafe { at_proven_mut::<D, T, P>(self, index) }
+        self.get_mut(index)
     }
 }
 
@@ -482,6 +446,7 @@ pub trait ArrayIndex<D: Nat, T> {
 /// [`Within<U0, D>`]. There is no bounds check.
 // Errors name the indexing, not the evidence inside.
 #[diagnostic::do_not_recommend]
+// Zero cost: one load, as for `[]`.
 impl<D: Nat, T, P: Within<U0, D>> ArrayIndex<D, T> for P {
     type Output<'r>
         = &'r T
@@ -495,16 +460,34 @@ impl<D: Nat, T, P: Within<U0, D>> ArrayIndex<D, T> for P {
     #[inline(always)]
     #[allow(unsafe_code)]
     fn get<'r>(self, view: ArrayRef<'r, D, T>) -> &'r T {
-        // SAFETY: the view's elements are its `D` elements.
-        unsafe { at_proven::<D, T, P>(view.cells(), self) }
+        let cells = view.cells();
+        let i = proven_index::<D, P>(self, cells.len());
+        // SAFETY: `i` is less than the length, as `proven_index` says why.
+        unsafe { cells.get_unchecked(i) }
     }
 
     #[inline(always)]
     #[allow(unsafe_code)]
     fn get_mut<'r>(self, view: ArrayMut<'r, D, T>) -> &'r mut T {
+        let cells = view.into_cells();
+        let i = proven_index::<D, P>(self, cells.len());
         // SAFETY: as for `get`.
-        unsafe { at_proven_mut::<D, T, P>(view.into_cells(), self) }
+        unsafe { cells.get_unchecked_mut(i) }
     }
+}
+
+/// The index that `index` is evidence for. It is less than `len`, the length
+/// of a view of length `D`: `Within` is sealed, so `index` is a proof checked
+/// at run time that its number or index is below a bound that `NatCmp` puts at
+/// or below `D`, or a number whose type `NatCmp` puts below `D`. Those
+/// comparisons are true: `Nat` is sealed, and each static number has one type
+/// (`D0` needs a tail that is not zero). Every number of type `D` holds the
+/// length.
+#[inline(always)]
+fn proven_index<D: Nat, P: Within<U0, D>>(index: P, len: usize) -> usize {
+    let i = index.n().to_usize();
+    debug_assert!(i < len);
+    i
 }
 
 /// The part of `len` elements from `start`, as a view of either kind.
@@ -512,6 +495,8 @@ impl<D: Nat, T, P: Within<U0, D>> ArrayIndex<D, T> for P {
 /// # Safety
 ///
 /// `start + len` is at most the length of the view at `ptr`.
+// Zero cost: a part is only pointer arithmetic. `tests/zero_cost.rs` checks
+// that `split_at` or `span`, then an index, is a load.
 #[allow(unsafe_code)]
 #[inline(always)]
 unsafe fn part<'r, T, L: Nat>(ptr: *const T, start: usize, len: L) -> ArrayRef<'r, L, T> {
@@ -565,108 +550,6 @@ impl<D: Nat, T> ArrayIndex<D, T> for core::ops::RangeFull {
     }
 }
 
-/// `P..`: the elements from `P` on, `D - P` of them. `P` must be evidence that
-/// it is at most `D`.
-impl<D, T, P, N, R> ArrayIndex<D, T> for core::ops::RangeFrom<P>
-where
-    D: NatInc + NatSub<N, Output = R>,
-    P: Within<U0, Inc<D>> + Evidence<N = N>,
-    N: Nat,
-    R: Nat,
-{
-    type Output<'r>
-        = ArrayRef<'r, R, T>
-    where
-        T: 'r;
-    type OutputMut<'r>
-        = ArrayMut<'r, R, T>
-    where
-        T: 'r;
-
-    #[inline(always)]
-    #[allow(unsafe_code)]
-    fn get<'r>(self, view: ArrayRef<'r, D, T>) -> ArrayRef<'r, R, T> {
-        let (start, end) = (self.start.n().value(), view.dim.value());
-        // SAFETY: the evidence shows `start <= D`, and `R` is `D - start`.
-        unsafe { part(view.ptr, start, len_between(start, end)) }
-    }
-
-    #[inline(always)]
-    #[allow(unsafe_code)]
-    fn get_mut<'r>(self, view: ArrayMut<'r, D, T>) -> ArrayMut<'r, R, T> {
-        let (start, end) = (self.start.n().value(), view.dim.value());
-        // SAFETY: as for `get`.
-        unsafe { part_mut(view.ptr, start, len_between(start, end)) }
-    }
-}
-
-/// `..P`: the first `P` elements. `P` must be evidence that it is at most
-/// `D`.
-impl<D, T, P, N> ArrayIndex<D, T> for core::ops::RangeTo<P>
-where
-    D: NatInc,
-    P: Within<U0, Inc<D>> + Evidence<N = N>,
-    N: Nat,
-{
-    type Output<'r>
-        = ArrayRef<'r, N, T>
-    where
-        T: 'r;
-    type OutputMut<'r>
-        = ArrayMut<'r, N, T>
-    where
-        T: 'r;
-
-    #[inline(always)]
-    #[allow(unsafe_code)]
-    fn get<'r>(self, view: ArrayRef<'r, D, T>) -> ArrayRef<'r, N, T> {
-        // SAFETY: the evidence shows the end is at most `D`.
-        unsafe { part(view.ptr, 0, self.end.n()) }
-    }
-
-    #[inline(always)]
-    #[allow(unsafe_code)]
-    fn get_mut<'r>(self, view: ArrayMut<'r, D, T>) -> ArrayMut<'r, N, T> {
-        // SAFETY: as for `get`.
-        unsafe { part_mut(view.ptr, 0, self.end.n()) }
-    }
-}
-
-/// `..=P`: the first `P + 1` elements. `P` must be evidence that it is less
-/// than `D`.
-impl<D, T, P, N> ArrayIndex<D, T> for core::ops::RangeToInclusive<P>
-where
-    D: Nat,
-    P: Within<U0, D> + Evidence<N = N>,
-    N: NatInc,
-{
-    type Output<'r>
-        = ArrayRef<'r, Inc<N>, T>
-    where
-        T: 'r;
-    type OutputMut<'r>
-        = ArrayMut<'r, Inc<N>, T>
-    where
-        T: 'r;
-
-    #[inline(always)]
-    #[allow(unsafe_code)]
-    fn get<'r>(self, view: ArrayRef<'r, D, T>) -> ArrayRef<'r, Inc<N>, T> {
-        let last = self.end.n().value();
-        // SAFETY: the evidence shows `last < D`, so `last + 1` neither wraps
-        // nor passes the end, and `Inc<N>` is `last + 1`.
-        unsafe { part(view.ptr, 0, len_between(0, last.wrapping_add(1))) }
-    }
-
-    #[inline(always)]
-    #[allow(unsafe_code)]
-    fn get_mut<'r>(self, view: ArrayMut<'r, D, T>) -> ArrayMut<'r, Inc<N>, T> {
-        let last = self.end.n().value();
-        // SAFETY: as for `get`.
-        unsafe { part_mut(view.ptr, 0, len_between(0, last.wrapping_add(1))) }
-    }
-}
-
 /// The elements from `start` up to `end`, for [`ArrayRef::get`] and
 /// [`ArrayMut::get`]: `span(U1, U3)` is elements 1 and 2. `end - start` must
 /// be a number by type, so `start <= end`. The part is `end - start` long.
@@ -681,39 +564,89 @@ pub struct Span<A, B> {
     end: B,
 }
 
-/// `span(a, b)`: the elements from `a` up to `b`, `b - a` of them. `b` must
-/// be evidence that it is at most `D`.
-impl<D, T, A, B, L> ArrayIndex<D, T> for Span<A, B>
-where
-    D: NatInc,
-    A: Nat,
-    B: NatSub<A, Output = L> + Within<U0, Inc<D>>,
-    L: Nat,
-{
-    type Output<'r>
-        = ArrayRef<'r, L, T>
-    where
-        T: 'r;
-    type OutputMut<'r>
-        = ArrayMut<'r, L, T>
-    where
-        T: 'r;
+// The `ArrayIndex` impl of a part. `get` and `get_mut` take the same part, of
+// `len` elements from `start`, from either kind of view. `$part` works out
+// `(start, len)` from the range `$this` and the view's length `$dim`, and must
+// keep the part within the view: each use says why it does.
+macro_rules! index_part {
+    ($(
+        $(#[$attr:meta])*
+        impl[$($params:tt)*] $range:ty => $len:ty where [$($bounds:tt)*]
+        |$this:ident, $dim:tt| $part:block
+    )*) => {$(
+        $(#[$attr])*
+        impl<D, T, $($params)*> ArrayIndex<D, T> for $range
+        where
+            $($bounds)*
+        {
+            type Output<'r>
+                = ArrayRef<'r, $len, T>
+            where
+                T: 'r;
+            type OutputMut<'r>
+                = ArrayMut<'r, $len, T>
+            where
+                T: 'r;
 
-    #[inline(always)]
-    #[allow(unsafe_code)]
-    fn get<'r>(self, view: ArrayRef<'r, D, T>) -> ArrayRef<'r, L, T> {
-        let (start, end) = (self.start.value(), self.end.value());
-        // SAFETY: `span` made sure `start <= end`, and the evidence shows
-        // `end <= D`. `L` is `end - start`.
-        unsafe { part(view.ptr, start, len_between(start, end)) }
+            #[inline(always)]
+            #[allow(unsafe_code)]
+            fn get<'r>(self, view: ArrayRef<'r, D, T>) -> ArrayRef<'r, $len, T> {
+                let ($this, $dim) = (self, view.dim.value());
+                let (start, len): (usize, $len) = $part;
+                // SAFETY: `$part` keeps the part within the view.
+                unsafe { part(view.ptr, start, len) }
+            }
+
+            #[inline(always)]
+            #[allow(unsafe_code)]
+            fn get_mut<'r>(self, view: ArrayMut<'r, D, T>) -> ArrayMut<'r, $len, T> {
+                let ($this, $dim) = (self, view.dim.value());
+                let (start, len): (usize, $len) = $part;
+                // SAFETY: as for `get`.
+                unsafe { part_mut(view.ptr, start, len) }
+            }
+        }
+    )*};
+}
+
+index_part! {
+    /// `P..`: the elements from `P` on, `D - P` of them. `P` must be evidence that
+    /// it is at most `D`.
+    impl[P, N, R] core::ops::RangeFrom<P> => R
+    where [D: NatInc + NatSub<N, Output = R>, P: Within<U0, Inc<D>> + Evidence<N = N>, N: Nat, R: Nat]
+    |this, dim| {
+        let start = this.start.n().value();
+        // SAFETY: the evidence shows `start <= D`, and `R` is `D - start`.
+        (start, unsafe { len_between(start, dim) })
     }
 
-    #[inline(always)]
-    #[allow(unsafe_code)]
-    fn get_mut<'r>(self, view: ArrayMut<'r, D, T>) -> ArrayMut<'r, L, T> {
-        let (start, end) = (self.start.value(), self.end.value());
-        // SAFETY: as for `get`.
-        unsafe { part_mut(view.ptr, start, len_between(start, end)) }
+    /// `..P`: the first `P` elements. `P` must be evidence that it is at most
+    /// `D`.
+    impl[P, N] core::ops::RangeTo<P> => N
+    where [D: NatInc, P: Within<U0, Inc<D>> + Evidence<N = N>, N: Nat]
+    // The evidence shows the end is at most `D`.
+    |this, _| { (0, this.end.n()) }
+
+    /// `..=P`: the first `P + 1` elements. `P` must be evidence that it is less
+    /// than `D`.
+    impl[P, N] core::ops::RangeToInclusive<P> => Inc<N>
+    where [D: Nat, P: Within<U0, D> + Evidence<N = N>, N: NatInc]
+    |this, _| {
+        let last = this.end.n().value();
+        // SAFETY: the evidence shows `last < D`, so `last + 1` neither wraps
+        // nor passes the end, and `Inc<N>` is `last + 1`.
+        (0, unsafe { len_between(0, last.wrapping_add(1)) })
+    }
+
+    /// `span(a, b)`: the elements from `a` up to `b`, `b - a` of them. `b` must
+    /// be evidence that it is at most `D`.
+    impl[A, B, L] Span<A, B> => L
+    where [D: NatInc, A: Nat, B: NatSub<A, Output = L> + Within<U0, Inc<D>>, L: Nat]
+    |this, _| {
+        let (start, end) = (this.start.value(), this.end.value());
+        // SAFETY: `span` made sure `start <= end`, and the evidence shows
+        // `end <= D`. `L` is `end - start`.
+        (start, unsafe { len_between(start, end) })
     }
 }
 
@@ -906,6 +839,9 @@ impl<'a, D: Nat, T> IterMut<'a, D, T> {
     }
 }
 
+// Zero cost: each step is one pointer add, with no compare against the end.
+// `tests/zero_cost.rs` checks a loop over a run-time length has no panic or
+// call.
 // SAFETY: `count` is the stored `dim`, the number of elements between the two
 // pointers. Each call takes one element from its end and moves that end
 // inward. The caller makes at most `dim` calls in all, so the ends never pass
@@ -940,6 +876,7 @@ unsafe impl<D: Nat, T> DoubleEndedFixedIterator for Iter<'_, D, T> {
     }
 }
 
+// Zero cost, as for `Iter`.
 // SAFETY: as for `Iter`. Each element is given out once, so the mutable
 // references never overlap.
 #[allow(unsafe_code)]

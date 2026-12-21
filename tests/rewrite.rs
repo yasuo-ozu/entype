@@ -135,7 +135,6 @@ fn a_fixed_iterator_takes_the_rewritten_count() {
 #[cfg(feature = "alloc")]
 mod with_alloc {
     use super::*;
-    use core::convert::Infallible;
     use entype::array::Array;
     use entype::matrix::Matrix;
     use std::cell::Cell;
@@ -238,8 +237,7 @@ mod with_alloc {
         // multiplies with itself and the product cannot fail.
         let corner = if_equal(r, c, |rw| {
             let m = rw.matrix(m);
-            let square: Result<_, Infallible> = m.dot(&m);
-            let square = square.unwrap();
+            let square = m.dot(&m);
             let zero = 0.below(square.rows()).unwrap();
             *square.at(zero, zero)
         });

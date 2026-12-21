@@ -886,16 +886,13 @@ impl<T, N: Nat> FromFixedIterator<T, N> for Array<N, T> {
     #[inline(always)]
     fn from_fixed_iter<I: FixedIterator<Item = T, COUNT = N>>(mut iter: I) -> Self {
         let len = iter.count();
-        let mut left = len.value();
         Array::build(
             len,
             #[inline(always)]
             |_| {
-                assert!(left > 0, "build called f more than its length");
-                left -= 1;
                 // SAFETY: `iter` came by value, so `next_unchecked` had not
-                // been called on it, and `left` keeps the calls to at most
-                // `count()`.
+                // been called on it, and `build` calls this once per element:
+                // `count()` times.
                 unsafe { iter.next_unchecked() }
             },
         )

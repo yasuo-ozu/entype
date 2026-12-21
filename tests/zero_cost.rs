@@ -381,13 +381,25 @@ fn from_rust_array(x: [u32; 4]) -> Array<U4, u32> {
     x.into()
 }
 
+/// `Matrix::new`: the nested Rust array moves in as it is.
+fn matrix_from_rust_arrays(x: [[u32; 3]; 2]) -> Matrix<U2, U3, u32> {
+    Matrix::new(x)
+}
+
 #[test]
 fn from_a_rust_array_cannot_panic() {
     assert_ir!(
-        no_panic & calls.len().eq(0) & branches.len().eq(0),
-        from_rust_array
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        from_rust_array,
+        matrix_from_rust_arrays
     );
     assert_eq!(*from_rust_array([1, 2, 3, 4]), [1, 2, 3, 4]);
+    let m = matrix_from_rust_arrays([[1, 2, 3], [4, 5, 6]]);
+    assert_eq!((m[(U0, U2)], m[(U1, U0)]), (3, 4));
 }
 
 #[test]
@@ -497,8 +509,7 @@ fn matrix_by_proofs<Cx: Context>(
 /// `dot` of static shapes: the types prove the inner sizes equal, and the
 /// loops read the cells with no check.
 fn matrix_dot(a: &Matrix<U2, U3, u32>, b: &Matrix<U3, U2, u32>) -> Matrix<U2, U2, u32> {
-    let Ok(p) = a.dot(b);
-    p
+    a.dot(b)
 }
 
 #[test]

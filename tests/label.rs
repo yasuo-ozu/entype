@@ -445,19 +445,17 @@ fn a_generic_function_takes_labels_as_numbers() {
 #[test]
 #[entype]
 fn containers_work_in_generic_code() {
-    use core::convert::Infallible;
     use entype::matrix::Matrix;
 
     fn product<R, I>(rows: R, inner: I) -> usize
     where
         R: NatMul<I> + NatMul<R>,
-        I: NatMul<R> + NatCmp<I, Out = Equal>,
+        I: NatMul<R>,
     {
         let left = Matrix::from_fn_with(rows, inner, |r, c| r + c);
         let right = Matrix::from_fn_with(inner, rows, |r, c| r * c);
         // The shared dimension is one number, so this cannot fail.
-        let p: Result<_, Infallible> = left.dot(&right);
-        let Ok(p) = p;
+        let p = left.dot(&right);
         let a: Array<_, _> = range(Z, rows).map(|i| i).collect();
         let b: Array<_, _> = range(Z, rows).map(|i| i * 2).collect();
         let z: Array<_, _> = a.into_fixed_iter().zip_exact(b.into_fixed_iter()).collect();

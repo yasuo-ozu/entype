@@ -296,8 +296,8 @@ A `FixedIterator` is an iterator whose count is a number. Its adapters keep
 the count in the type. `collect` builds an `Array` of that length, a `Vec`, or
 another collection.
 
-`Matrix<R, C, T>` has both sizes in its type. When the types prove that the
-two inner sizes are equal, `dot` cannot fail.
+`Matrix<R, C, T>` has both sizes in its type. `dot` takes a matrix whose rows
+have the type of this one's columns, so it cannot fail.
 
 ```rust
 # #[cfg(feature = "alloc")] {

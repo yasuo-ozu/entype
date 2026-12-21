@@ -1192,11 +1192,12 @@ mod fail_range_unordered_labels {
     }
 }
 
-/// 3 columns and 2 rows differ by type, so `dot` would always fail.
+/// 3 columns and 2 rows differ by type: `dot` takes a matrix whose rows have
+/// the type of the columns.
 #[subcrate(
     ::entype,
-    should_error = "E0277",
-    should_error = "the two lengths differ, by type"
+    should_error = "E0308",
+    should_error = "expected `&Matrix<D3<Z>, _, usize>`"
 )]
 mod fail_dot_of_unequal_inner_sizes {
     use entype::algebra::{U2, U3};
@@ -1206,6 +1207,22 @@ mod fail_dot_of_unequal_inner_sizes {
         let a = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| r + c);
         let b = Matrix::from_fn_with(U2::default(), U2::default(), |r, c| r * c);
         let _ = a.dot(&b);
+    }
+}
+
+/// Two labels are two numbers, even with equal values: `dot` needs them shown
+/// equal on purpose first, as with `if_equal`.
+#[subcrate(::entype, should_error = "E0308")]
+mod fail_dot_of_two_labels {
+    use entype::entype;
+    use entype::matrix::Matrix;
+
+    #[entype]
+    pub fn f(x: usize, y: usize) {
+        let rows = entype!(x);
+        let cols = entype!(y);
+        let m = Matrix::from_fn_with(rows, cols, |r, c| r + c);
+        let _ = m.dot(&m);
     }
 }
 

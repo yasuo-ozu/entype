@@ -16,7 +16,7 @@
 #![cfg(all(feature = "alloc", feature = "macros"))]
 
 use entype::algebra::*;
-use entype::array::Array;
+use entype::array::{Array, ArrayMut, ArrayRef, span};
 use entype::entype;
 use entype::iter::{FixedIterator, IntoFixedIterator, indices, once, range, repeat};
 use entype::matrix::Matrix;
@@ -387,7 +387,7 @@ fn from_a_rust_array_cannot_panic() {
         no_panic & calls.len().eq(0) & branches.len().eq(0),
         from_rust_array
     );
-    assert_eq!(from_rust_array([1, 2, 3, 4])[..], [1, 2, 3, 4]);
+    assert_eq!(*from_rust_array([1, 2, 3, 4]), [1, 2, 3, 4]);
 }
 
 #[test]
@@ -405,6 +405,248 @@ fn indexing_and_counting_by_a_proof_need_no_check() {
         skipped_by_types::<Grid>,
         index_nested::<Grid, Higher>
     );
+}
+
+// ---------------------------------------------------------------------------
+// Iterating and indexing with no check at run time
+// ---------------------------------------------------------------------------
+
+/// A loop over an array of run-time length. The iterator steps a pointer and
+/// never compares it with the end: only the loop's count stops it.
+fn sum_by_fixed_iter<Cx: Context>(a: &Array<Rows<Cx>, u32>) -> u32 {
+    let mut sum = 0u32;
+    for x in a.fixed_iter() {
+        sum = sum.wrapping_add(*x);
+    }
+    sum
+}
+
+/// Every element of a borrow of run-time length, doubled in place through the
+/// `ArrayMut` given by value: no check either.
+fn double_through_array_ref<Cx: Context>(r: ArrayMut<'_, Rows<Cx>, u32>) {
+    for x in r.into_fixed_iter() {
+        *x = x.wrapping_mul(2);
+    }
+}
+
+/// Two arrays zipped and moved out, element by element. (A run-time length
+/// would free its box, a call `ir-assert` cannot look into.)
+fn sum_moved_out(a: Array<U4, u32>, b: Array<U4, u32>) -> u32 {
+    let mut sum = 0u32;
+    for (x, y) in a.into_fixed_iter().zip_exact(b.into_fixed_iter()) {
+        sum = sum.wrapping_add(x.wrapping_mul(y));
+    }
+    sum
+}
+
+/// A write through an `ArrayMut` by a static index: one store.
+fn write_array_ref(mut r: ArrayMut<'_, U8, u64>) {
+    r[U3] = 7;
+}
+
+/// A read through an `ArrayRef` by a proof: one load.
+fn array_ref_by_proof<Cx: Context>(
+    r: &ArrayRef<'_, Rows<Cx>, u64>,
+    p: InRange<U0, Cols<Cx>, Rows<Cx>>,
+) -> u64 {
+    r[p]
+}
+
+/// `split_at` by a number the types show is at most the length, then a read
+/// of the tail by a proof: only pointer arithmetic and a load.
+fn split_then_index<Cx: Context>(
+    r: ArrayRef<'_, Sum<Rows<Cx>, Cols<Cx>>, u64>,
+    rows: Rows<Cx>,
+    p: InRange<U0, usize, Cols<Cx>>,
+) -> u64 {
+    let (_, tail) = r.split_at(rows);
+    tail[p]
+}
+
+/// A part by `span`, then an element of it: one load.
+fn span_then_index(r: ArrayRef<'_, U8, u64>) -> u64 {
+    r.get(span(U2, U5))[U1]
+}
+
+/// `first` and `last` of a view: the types prove it is not empty, so two
+/// loads.
+fn view_first_and_last(r: ArrayRef<'_, U8, u64>) -> u64 {
+    r.first().wrapping_add(*r.last())
+}
+
+/// `last` of an array of run-time length `rows + 1`: one load, with no
+/// bounds check.
+fn last_of_a_run_time_length<Cx: Context>(a: &Array<Inc<Rows<Cx>>, u64>) -> u64 {
+    *a.last()
+}
+
+/// A matrix read by static numbers: two loads.
+fn matrix_at(m: &Matrix<U2, U3, u32>) -> u32 {
+    m.at(U1, U2).wrapping_add(m[(U0, U1)])
+}
+
+/// A matrix of run-time shape read by proofs: a multiply, an add and a load.
+fn matrix_by_proofs<Cx: Context>(
+    m: &Matrix<Rows<Cx>, Cols<Cx>, u32>,
+    row: InRange<U0, usize, Rows<Cx>>,
+    column: InRange<U0, usize, Cols<Cx>>,
+) -> u32 {
+    m[(row, column)]
+}
+
+/// `dot` of static shapes: the types prove the inner sizes equal, and the
+/// loops read the cells with no check.
+fn matrix_dot(a: &Matrix<U2, U3, u32>, b: &Matrix<U3, U2, u32>) -> Matrix<U2, U2, u32> {
+    let Ok(p) = a.dot(b);
+    p
+}
+
+#[test]
+fn loops_over_run_time_lengths_check_no_index() {
+    // A loop has branches; what matters is that no check is left.
+    assert_ir!(
+        no_panic & calls.len().eq(0),
+        sum_by_fixed_iter::<Grid>,
+        double_through_array_ref::<Grid>,
+        matrix_dot
+    );
+}
+
+#[test]
+fn array_ref_and_matrix_indexing_check_nothing() {
+    assert_ir!(
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        sum_moved_out,
+        write_array_ref,
+        span_then_index,
+        view_first_and_last,
+        last_of_a_run_time_length::<Grid>,
+        array_ref_by_proof::<Grid>,
+        split_then_index::<Grid>,
+        matrix_at,
+        matrix_by_proofs::<Grid>
+    );
+}
+
+#[test]
+#[entype]
+fn the_unchecked_functions_compute_what_they_claim() {
+    let n = entype!(4);
+    let m = entype!(2);
+    let mut a: Array<_, u32> = range(Z, n).map(|i| i as u32 + 1).collect();
+    assert_eq!(sum_by_fixed_iter(&a), 10);
+    double_through_array_ref(a.get_mut(..));
+    assert_eq!(*a, [2, 4, 6, 8]);
+    let (x, y): (Array<U4, u32>, Array<U4, u32>) = ([1, 2, 3, 4].into(), [10, 20, 30, 40].into());
+    assert_eq!(sum_moved_out(x, y), 10 + 40 + 90 + 160);
+
+    let mut c: Array<U8, u64> = range(Z, U8).map(|i| i as u64).collect();
+    write_array_ref(c.get_mut(..));
+    assert_eq!(c[U3], 7);
+    assert_eq!(span_then_index(c.get(..)), 7);
+    assert_eq!(view_first_and_last(c.get(..)), 7);
+    let f: Array<_, u64> = range(Z, n + U1).map(|i| i as u64 * 2).collect();
+    assert_eq!(last_of_a_run_time_length(&f), 8);
+
+    let d: Array<_, u64> = range(Z, n).map(|i| i as u64 * 100).collect();
+    let p = m.below(n).unwrap();
+    assert_eq!(array_ref_by_proof(&d.get(..), p), 200);
+
+    let e: Array<_, u64> = range(Z, n + m).map(|i| i as u64).collect();
+    let q = 1.below(m).unwrap();
+    assert_eq!(split_then_index(e.get(..), n, q), 5);
+
+    let s: Matrix<U2, U3, u32> = Matrix::new([[1, 2, 3], [4, 5, 6]]);
+    assert_eq!(matrix_at(&s), 6 + 2);
+    let t: Matrix<U3, U2, u32> = Matrix::new([[1, 0], [0, 1], [1, 1]]);
+    assert_eq!(matrix_dot(&s, &t), Matrix::new([[4, 5], [10, 11]]));
+
+    let g = Matrix::from_fn_with(n, m, |r, c| (r * 10 + c) as u32);
+    let (row, column) = (3.below(n).unwrap(), 1.below(m).unwrap());
+    assert_eq!(matrix_by_proofs(&g, row, column), 31);
+}
+
+// ---------------------------------------------------------------------------
+// `for` loops over `&Array` and `&mut Array` of a static length
+// ---------------------------------------------------------------------------
+
+/// A `for` loop over `&Array<U0, _>`: no element, so no loop at all.
+fn sum_by_ref_u0(a: &Array<U0, u32>) -> u32 {
+    let mut sum = 0u32;
+    for x in a {
+        sum = sum.wrapping_add(*x);
+    }
+    sum
+}
+
+/// A `for` loop over `&Array<U1, _>`: one load, no loop.
+fn sum_by_ref_u1(a: &Array<U1, u32>) -> u32 {
+    let mut sum = 0u32;
+    for x in a {
+        sum = sum.wrapping_add(*x);
+    }
+    sum
+}
+
+/// A `for` loop over `&mut Array<U0, _>`.
+fn double_by_mut_u0(a: &mut Array<U0, u32>) {
+    for x in a {
+        *x = x.wrapping_mul(2);
+    }
+}
+
+/// A `for` loop over `&mut Array<U1, _>`: one load and one store.
+fn double_by_mut_u1(a: &mut Array<U1, u32>) {
+    for x in a {
+        *x = x.wrapping_mul(2);
+    }
+}
+
+/// The same loops at `U8`, `D0<D1<Z>>`, unrolled when the length is known.
+fn sum_by_ref_u8(a: &Array<U8, u32>) -> u32 {
+    let mut sum = 0u32;
+    for x in a {
+        sum = sum.wrapping_add(*x);
+    }
+    sum
+}
+
+fn double_by_mut_u8(a: &mut Array<U8, u32>) {
+    for x in a {
+        *x = x.wrapping_mul(2);
+    }
+}
+
+#[test]
+fn a_loop_over_a_short_static_array_is_one_block() {
+    assert_ir!(
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        sum_by_ref_u0,
+        sum_by_ref_u1,
+        double_by_mut_u0,
+        double_by_mut_u1,
+        sum_by_ref_u8,
+        double_by_mut_u8
+    );
+    let mut one: Array<U1, u32> = [7].into();
+    assert_eq!(sum_by_ref_u1(&one), 7);
+    double_by_mut_u1(&mut one);
+    assert_eq!(one[U0], 14);
+    let mut eight: Array<U8, u32> = range(Z, U8).map(|i| i as u32).collect();
+    assert_eq!(sum_by_ref_u8(&eight), 28);
+    double_by_mut_u8(&mut eight);
+    assert_eq!(*eight, [0, 2, 4, 6, 8, 10, 12, 14]);
+    let mut none: Array<U0, u32> = [].into();
+    assert_eq!(sum_by_ref_u0(&none), 0);
+    double_by_mut_u0(&mut none);
 }
 
 // ---------------------------------------------------------------------------
@@ -484,9 +726,9 @@ fn the_functions_compute_what_they_claim() {
             assert_eq!(cast_number(rw, rows.nat_add(cols)).value(), 4);
             assert_eq!(cast_count(rw, &x, &y), 2);
             let c = cast_array(rw, c);
-            assert_eq!((c.as_ptr(), &c[..]), (at, &[0, 1][..]));
-            assert_eq!(cast_sum_array(rw, both)[..], [0, 1, 2, 3]);
-            assert_eq!(cast_static_array(rw, fixed)[..], [0, 1, 2, 3, 4, 5, 6, 7]);
+            assert_eq!((c.as_ptr(), &*c), (at, &[0, 1][..]));
+            assert_eq!(*cast_sum_array(rw, both), [0, 1, 2, 3]);
+            assert_eq!(*cast_static_array(rw, fixed), [0, 1, 2, 3, 4, 5, 6, 7]);
             let m = cast_matrix(rw, m);
             let one = 1.below(m.rows()).unwrap();
             assert_eq!(*m.at(one, one), 3);

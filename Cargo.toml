@@ -25,7 +25,7 @@ all-features = true
 default = ["alloc", "macros"]
 # `#[entype]`, `entype!`, `Static!` and `Nat!`. Needs Rust 1.88.
 macros = ["dep:entype-macros"]
-# `Array` and `Matrix`.
+# `Matrix`, and an `Array` of a labeled length.
 alloc = []
 # Links `std`. Turns on `alloc`.
 std = ["alloc"]

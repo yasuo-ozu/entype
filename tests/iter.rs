@@ -6,7 +6,7 @@ use entype::algebra::*;
 use entype::array::Array;
 use entype::entype;
 use entype::iter::{
-    Counted, DoubleEndedFixedIterator, Fixed, FixedIterator, IntoFixedIterator, empty, indices,
+    Counted, DoubleEndedFixedIterator, FixedIterator, IntoFixedIterator, empty, indices,
     indices_in, once, range, repeat, repeat_with,
 };
 use entype::nat::Nat;
@@ -68,13 +68,13 @@ fn zip_zip_exact_and_chain_take_what_turns_into_a_fixed_iterator() {
 
     // `&Array` gives references, as `fixed_iter` does.
     let pairs: Array<U3, (&i32, &i32)> = a.fixed_iter().zip(&b).collect();
-    assert_eq!(pairs[..], [(&0, &0), (&1, &10), (&2, &20)]);
+    assert_eq!(*pairs, [(&0, &0), (&1, &10), (&2, &20)]);
     let pairs: Array<U3, (&i32, &i32)> = a.fixed_iter().zip_exact(&b).collect();
-    assert_eq!(pairs[..], [(&0, &0), (&1, &10), (&2, &20)]);
+    assert_eq!(*pairs, [(&0, &0), (&1, &10), (&2, &20)]);
 
     // An `Array` gives its elements.
     let both: Array<U6, i32> = a.into_fixed_iter().chain(b).collect();
-    assert_eq!(both[..], [0, 1, 2, 0, 10, 20]);
+    assert_eq!(*both, [0, 1, 2, 0, 10, 20]);
 }
 
 #[test]
@@ -152,11 +152,11 @@ fn enumerate_pairs_each_item_with_its_index() {
         let n = entype!(3);
         let a: Array<_, _> = range(Z, n).map(|i| i * 10).collect();
         for (i, x) in a.fixed_iter().copied().enumerate() {
-            assert_eq!(a[i], x);
+            assert_eq!((*a)[i], x);
         }
         // The count stays `n`, so the pairs still collect.
         let indexed: Array<_, _> = a.fixed_iter().enumerate().collect();
-        assert_eq!(indexed[2], (2, &20));
+        assert_eq!((*indexed)[2], (2, &20));
     };
 
     // With a static count too, and from the back.
@@ -182,7 +182,7 @@ fn indexed_gives_each_index_as_a_proof() {
         let it = a.fixed_iter().indexed();
         same_type(it.count(), n);
         let pairs: Array<_, _> = it.collect();
-        assert_eq!(*pairs[2].0, 2);
+        assert_eq!(*(*pairs)[2].0, 2);
     };
 
     // With a static count too, and from the back.
@@ -341,10 +341,13 @@ fn entype_iter_labels_the_count_of_an_exact_size_iterator() {
 }
 
 #[test]
-fn fixed_wraps_an_iterator_with_its_count() {
-    let it = Fixed::new(0..4, U4::default());
-    let squares: Array<U4, i32> = it.map(|x| x * x).collect();
-    assert_eq!(squares.iter().copied().collect::<Vec<_>>(), [0, 1, 4, 9]);
+#[entype]
+fn entype_iter_gives_an_iterator_its_length_as_a_label() {
+    let it = entype!(iter 0..4);
+    let n = it.count();
+    let squares: Array<_, i32> = it.map(|x| x * x).collect();
+    same_type(squares.dim(), n);
+    assert_eq!(*squares, [0, 1, 4, 9]);
 }
 
 /// An `ExactSizeIterator` whose `len` says more than it yields.
@@ -734,11 +737,11 @@ fn a_boxed_dyn_fixed_iterator_is_one_too() {
     let it: Box<dyn FixedIterator<Item = u32, COUNT = U3>> =
         Box::new(range(Z, U3::default()).map(|i| i as u32));
     let a: Array<U3, u32> = it.map(|x| x + 1).collect();
-    assert_eq!(a[..], [1, 2, 3]);
+    assert_eq!(*a, [1, 2, 3]);
 
     // And a double-ended one from the back.
     let it: Box<dyn DoubleEndedFixedIterator<Item = usize, COUNT = U3>> =
         Box::new(range(Z, U3::default()));
     let a: Array<U3, usize> = it.rev().collect();
-    assert_eq!(a[..], [2, 1, 0]);
+    assert_eq!(*a, [2, 1, 0]);
 }

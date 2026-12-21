@@ -166,17 +166,6 @@ fn a_half_decided_shared_dimension_still_keeps_a_real_error() {
     let short = Matrix::from_fn_with(r, one, |_, _| 1);
     let err: LengthMismatch = wide.dot(&short).unwrap_err(); // AtLeast
     assert_eq!(err, LengthMismatch { left: 5, right: 2 });
-
-    // And the two strictly decided rows, which static numbers reach.
-    let two = Matrix::from_fn_with(one, U2::default(), |_, _| 1);
-    let five = Matrix::from_fn_with(U5::default(), one, |_, _| 1);
-    let err: LengthMismatch = two.dot(&five).unwrap_err(); // Less
-    assert_eq!(err, LengthMismatch { left: 2, right: 5 });
-
-    let five = Matrix::from_fn_with(one, U5::default(), |_, _| 1);
-    let two = Matrix::from_fn_with(U2::default(), one, |_, _| 1);
-    let err: LengthMismatch = five.dot(&two).unwrap_err(); // Greater
-    assert_eq!(err, LengthMismatch { left: 5, right: 2 });
 }
 
 #[test]
@@ -274,13 +263,13 @@ fn a_matrix_turns_into_a_fixed_iterator_row_by_row() {
 
     let mut m: Matrix<U2, U3, i32> = Matrix::new([[1, 2, 3], [4, 5, 6]]);
     let refs: Array<U6, &i32> = (&m).into_fixed_iter().collect();
-    assert_eq!(refs[..], [&1, &2, &3, &4, &5, &6]);
+    assert_eq!(*refs, [&1, &2, &3, &4, &5, &6]);
     for x in Counted::new((&mut m).into_fixed_iter()) {
         *x *= 10;
     }
     same_type(m.clone().into_fixed_iter().count(), U6::default());
     let cells: Array<U6, i32> = m.into_fixed_iter().collect();
-    assert_eq!(cells[..], [10, 20, 30, 40, 50, 60]);
+    assert_eq!(*cells, [10, 20, 30, 40, 50, 60]);
 }
 
 #[test]
@@ -345,4 +334,45 @@ fn at_mut_and_index_mut_write_one_cell() {
         }
     }
     assert_eq!(m[(ix(1, rows), ix(2, cols))], 12);
+}
+
+#[test]
+#[entype]
+fn boxed_constructors_build_what_the_plain_ones_do() {
+    use entype::iter::{FixedIterator, range};
+
+    let items = || range(Z, U6).map(|i| i as i32);
+    let s: Box<Matrix<U2, U3, i32>> = Matrix::shape_boxed(U2::default(), U3::default(), items());
+    assert_eq!(*s, Matrix::shape(U2::default(), U3::default(), items()));
+    let e: Box<Matrix<U3, U2, f64>> = Matrix::eye_boxed(U3::default(), U2::default());
+    assert_eq!(*e, Matrix::eye(U3::default(), U2::default()));
+    let d: Array<U2, i32> = [5, 7].into();
+    let g = Matrix::from_diag_boxed(U2::default(), U3::default(), d);
+    assert_eq!(*g, Matrix::new([[5, 0, 0], [0, 7, 0]]));
+
+    // A labeled shape, boxed.
+    let n = entype!(3);
+    let l = Matrix::from_diag_boxed(n, n, range(Z, n).map(|i| i + 1));
+    assert_eq!((l[(ix(2, n), ix(2, n))], l[(ix(2, n), ix(1, n))]), (3, 0));
+
+    // 8 MiB, more than a test thread's stack: it is built in place.
+    type K = Static!(1024);
+    let big: Box<Matrix<K, K, u64>> = Matrix::eye_boxed(K::default(), K::default());
+    assert_eq!((big[(U0, U0)], big[(U1, U0)]), (1, 0));
+}
+
+#[test]
+#[entype]
+fn collect_builds_boxes_in_place() {
+    use entype::iter::{FixedIterator, range};
+
+    let m: Box<Matrix<U2, U3, usize>> = range(Z, U6).collect();
+    assert_eq!(*m, Matrix::new([[0, 1, 2], [3, 4, 5]]));
+    let a: Box<Array<U6, usize>> = range(Z, U6).collect();
+    assert_eq!(**a, [0, 1, 2, 3, 4, 5]);
+
+    let n = entype!(4);
+    let b: Box<Array<_, usize>> = range(Z, n).map(|i| i * 10).collect();
+    same_type(b.dim(), n);
+    assert_eq!(**b, [0, 10, 20, 30]);
 }

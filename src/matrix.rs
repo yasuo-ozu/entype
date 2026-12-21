@@ -59,17 +59,13 @@
 #![cfg(feature = "alloc")]
 
 use crate::algebra::{Min, NatCmp, NatMin, NatMul, Prod, U0};
-use crate::array::{Array, ZipOutcome};
-use crate::iter::{Counted, Fixed, FixedIterator, FromFixedIterator, IntoFixedIterator};
+use crate::array::{Array, Iter, IterMut, ZipOutcome};
+use crate::iter::{FixedIterator, FromFixedIterator, IntoFixedIterator};
 use crate::nat::{Nat, Static};
 use crate::proof::{Side, Within};
+use alloc::boxed::Box;
+use core::mem::MaybeUninit;
 use core::ops::{Add, Mul};
-
-/// The type that [`dot`](Matrix::dot) returns. Its error type depends on what
-/// the types prove about the inner dimensions.
-#[cfg(feature = "alloc")]
-pub type DotResult<R, C, K, C2, T> =
-    Result<Matrix<R, C2, T>, <<C as NatCmp<K>>::Out as ZipOutcome>::Error>;
 
 /// A matrix of `T` with `R` rows and `C` columns.
 ///
@@ -179,18 +175,91 @@ where
     /// assert_eq!((*m.at(U1, U1), *m.at(U1, U2)), (7, 0));
     /// # }
     /// ```
+    #[allow(unsafe_code)]
     pub fn from_diag<I>(rows: R, cols: C, diag: I) -> Self
     where
         R: NatMin<C>,
         I: IntoFixedIterator<Item = T, COUNT = Min<R, C>>,
         T: Default,
     {
-        let mut diag = Counted::new(diag.into_fixed_iter());
-        // Row by row, the cells `(k, k)` come in order of `k`, and there are
-        // as many as the smaller count: the count of `diag`.
+        let mut diag = diag.into_fixed_iter();
         Matrix::from_fn_with(rows, cols, |r, c| {
             if r == c {
-                diag.next().expect("one item per diagonal cell")
+                // SAFETY: row by row, the cells `(k, k)` come once each, in
+                // order of `k`, and there are as many as the smaller count:
+                // the count of `diag`, which came by value.
+                unsafe { diag.next_unchecked() }
+            } else {
+                T::default()
+            }
+        })
+    }
+
+    /// Builds a matrix in a box, calling `f(row, column)` for each element,
+    /// row by row. For a static shape, each element goes straight to its
+    /// place, so the matrix is never on the stack.
+    ///
+    /// # Panics
+    ///
+    /// If `rows * cols` overflows `usize`. Only labeled numbers can cause
+    /// this.
+    #[allow(unsafe_code)]
+    fn from_fn_with_boxed(rows: R, cols: C, mut f: impl FnMut(usize, usize) -> T) -> Box<Self> {
+        let width = cols.value();
+        let len = rows * cols;
+        let mut matrix = Box::<Self>::new_uninit();
+        let ptr = matrix.as_mut_ptr();
+        // SAFETY: `ptr` points to memory for a `Self`, so each field can be
+        // written, and `MaybeUninit<X>` has the layout of `X`. Writing all
+        // three initializes the matrix. If `f` panics, `write_from_fn` drops
+        // what it wrote, and the box is freed without dropping.
+        unsafe {
+            (&raw mut (*ptr).rows).write(rows);
+            (&raw mut (*ptr).cols).write(cols);
+            let cells = &mut *(&raw mut (*ptr).cells).cast::<MaybeUninit<Array<Prod<R, C>, T>>>();
+            // With no columns there are no cells, so `f` and this division
+            // never run.
+            Array::write_from_fn(cells, len, |k| f(k / width, k % width));
+            matrix.assume_init()
+        }
+    }
+
+    /// [`shape`](Self::shape), built in a box. For a static shape, the
+    /// matrix is never on the stack.
+    #[allow(unsafe_code)]
+    pub fn shape_boxed<I>(rows: R, cols: C, items: I) -> Box<Self>
+    where
+        I: IntoFixedIterator<Item = T, COUNT = Prod<R, C>>,
+    {
+        let mut items = items.into_fixed_iter();
+        // SAFETY: `items` came by value, and `from_fn_with_boxed` calls this
+        // once per cell: `rows * cols` times, the count of `items`.
+        Matrix::from_fn_with_boxed(rows, cols, |_, _| unsafe { items.next_unchecked() })
+    }
+
+    /// [`eye`](Self::eye), built in a box. For a static shape, the matrix is
+    /// never on the stack.
+    pub fn eye_boxed(rows: R, cols: C) -> Box<Self>
+    where
+        T: From<bool>,
+    {
+        Matrix::from_fn_with_boxed(rows, cols, |r, c| T::from(r == c))
+    }
+
+    /// [`from_diag`](Self::from_diag), built in a box. For a static shape,
+    /// the matrix is never on the stack.
+    #[allow(unsafe_code)]
+    pub fn from_diag_boxed<I>(rows: R, cols: C, diag: I) -> Box<Self>
+    where
+        R: NatMin<C>,
+        I: IntoFixedIterator<Item = T, COUNT = Min<R, C>>,
+        T: Default,
+    {
+        let mut diag = diag.into_fixed_iter();
+        Matrix::from_fn_with_boxed(rows, cols, |r, c| {
+            if r == c {
+                // SAFETY: as for `from_diag`.
+                unsafe { diag.next_unchecked() }
             } else {
                 T::default()
             }
@@ -273,9 +342,17 @@ where
     }
 
     /// The element at `(row, column)`, for this module's loops over plain
-    /// indices. Checked at run time, as for a slice.
-    fn cell(&self, row: usize, column: usize) -> &T {
-        &self.cells[row * self.cols.value() + column]
+    /// indices. There is no bounds check.
+    ///
+    /// # Safety
+    ///
+    /// `row` is below the row count, and `column` below the column count.
+    #[allow(unsafe_code)]
+    unsafe fn cell(&self, row: usize, column: usize) -> &T {
+        debug_assert!(row < self.rows.value() && column < self.cols.value());
+        // SAFETY: then `row * cols + column` is below `rows * cols`, the
+        // number of cells, as for `offset`.
+        unsafe { (*self.cells).get_unchecked(row * self.cols.value() + column) }
     }
 
     /// Calls `f` on each element, row by row, and returns a matrix of the
@@ -369,7 +446,8 @@ where
     /// # Errors
     ///
     /// Returns an error if `self` has a different number of columns than
-    /// `other` has rows. This is checked at run time.
+    /// `other` has rows. This is checked at run time. If the types prove them
+    /// different, the call does not compile.
     ///
     /// - When the types prove `C` and `K` equal, the error type is
     ///   [`Infallible`](core::convert::Infallible), so the call cannot fail.
@@ -388,7 +466,11 @@ where
     /// assert_eq!(*p.unwrap().at(U0, U0), 10);
     /// # }
     /// ```
-    pub fn dot<K, C2>(&self, other: &Matrix<K, C2, T>) -> DotResult<R, C, K, C2, T>
+    #[allow(unsafe_code)]
+    pub fn dot<K, C2>(
+        &self,
+        other: &Matrix<K, C2, T>,
+    ) -> Result<Matrix<R, C2, T>, <<C as NatCmp<K>>::Out as ZipOutcome>::Error>
     where
         K: NatMul<C2>,
         C2: Nat,
@@ -408,7 +490,12 @@ where
             other.cols,
             |row, column| {
                 (0..inner).fold(T::default(), |acc, k| {
-                    acc + self.cell(row, k).clone() * other.cell(k, column).clone()
+                    // SAFETY: `row` and `column` are below the rows of `self`
+                    // and the columns of `other`, as `from_fn_with` gives
+                    // them. `k` is below `inner`: the columns of `self`, and,
+                    // as checked above, the rows of `other`.
+                    let (a, b) = unsafe { (self.cell(row, k), other.cell(k, column)) };
+                    acc + a.clone() * b.clone()
                 })
             },
         ))
@@ -426,6 +513,7 @@ where
     ///
     /// The types work out the new dimensions. So with labeled numbers, the new
     /// dimensions are labeled numbers made from the same labels.
+    #[allow(unsafe_code)]
     pub fn kron<R2, C2>(&self, other: &Matrix<R2, C2, T>) -> Matrix<Prod<R, R2>, Prod<C, C2>, T>
     where
         R2: NatMul<C2>,
@@ -439,7 +527,17 @@ where
             self.rows * other.rows,
             self.cols * other.cols,
             |row, column| {
-                self.cell(row / r2, column / c2).clone() * other.cell(row % r2, column % c2).clone()
+                // SAFETY: `row` is below `R * R2`, so `row / r2` is below `R`
+                // and `row % r2` below `R2`, and likewise for the columns.
+                // With `R2` or `C2` zero there are no cells, so this never
+                // runs.
+                let (a, b) = unsafe {
+                    (
+                        self.cell(row / r2, column / c2),
+                        other.cell(row % r2, column % c2),
+                    )
+                };
+                a.clone() * b.clone()
             },
         )
     }
@@ -500,7 +598,7 @@ where
 {
     type Item = &'a T;
     type COUNT = Prod<R, C>;
-    type IntoFixedIter = Fixed<core::slice::Iter<'a, T>, Prod<R, C>>;
+    type IntoFixedIter = Iter<'a, Prod<R, C>, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
@@ -516,7 +614,7 @@ where
 {
     type Item = &'a mut T;
     type COUNT = Prod<R, C>;
-    type IntoFixedIter = Fixed<core::slice::IterMut<'a, T>, Prod<R, C>>;
+    type IntoFixedIter = IterMut<'a, Prod<R, C>, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
@@ -534,6 +632,18 @@ where
 {
     fn from_fixed_iter<I: FixedIterator<Item = T, COUNT = Prod<R, C>>>(iter: I) -> Self {
         Matrix::shape(R::default(), C::default(), iter)
+    }
+}
+
+/// Collects `R * C` items, row by row, into a boxed matrix of static
+/// dimensions, built in place as [`Matrix::shape_boxed`] does.
+impl<R, C, T> FromFixedIterator<T, Prod<R, C>> for Box<Matrix<R, C, T>>
+where
+    R: Static + NatMul<C>,
+    C: Static,
+{
+    fn from_fixed_iter<I: FixedIterator<Item = T, COUNT = Prod<R, C>>>(iter: I) -> Self {
+        Matrix::shape_boxed(R::default(), C::default(), iter)
     }
 }
 
@@ -561,7 +671,7 @@ where
     fn eq(&self, other: &Self) -> bool {
         // One type holds one value, so the shapes are equal: only the cells
         // are compared.
-        self.cells[..] == other.cells[..]
+        *self.cells == *other.cells
     }
 }
 

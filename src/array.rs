@@ -21,7 +21,7 @@
 //! let (rest, last) = b.pop(); // `rest` has length U3 again
 //! assert_eq!(last, 30);
 //! let (front, back) = rest.split_at(U1::default()); // lengths U1 and U2
-//! assert_eq!(back.get(1), Some(&20));
+//! assert_eq!(back[U1], 20);
 //! assert_eq!(front.append(back), a);
 //! # }
 //! ```
@@ -42,38 +42,30 @@
 //!     let squares: Array<_, _> = range(Z, n).map(|i| i * i).collect();
 //!     let doubled: Array<_, _> = squares.clone().into_fixed_iter().map(|x| x * 2).collect();
 //!     let pairs: Array<_, _> = squares.into_fixed_iter().zip_exact(doubled.into_fixed_iter()).collect();
-//!     assert_eq!(pairs[1..3].len(), 2);
-//!     pairs[len - 1]
+//!     assert_eq!((*pairs)[1..3].len(), 2);
+//!     (*pairs)[len - 1]
 //! }
 //! assert_eq!(last_pair(4), (9, 18));
 //! # }
 //! ```
 
-#[cfg(feature = "alloc")]
-use crate::algebra::form::Form;
 use crate::algebra::*;
-#[cfg(feature = "alloc")]
 use crate::digits::{D0, D1, D2, D3, D4, D5, D6, D7};
-#[cfg(feature = "alloc")]
-use crate::iter::{Fixed, IntoFixedIterator};
-#[cfg(feature = "alloc")]
+use crate::iter::IntoFixedIterator;
 use crate::nat::Nat;
-#[cfg(feature = "alloc")]
 use crate::nat::Static;
-#[cfg(feature = "alloc")]
-use crate::poly::Poly;
-#[cfg(feature = "alloc")]
-use crate::proof::{InRange, Side, Within};
+use crate::proof::Within;
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
+
+mod view;
 use core::convert::Infallible;
-#[cfg(feature = "alloc")]
 use core::fmt;
 use core::fmt::Debug;
 use core::hash::Hash;
 use core::hash::Hasher;
-#[cfg(feature = "alloc")]
 use core::mem::MaybeUninit;
+pub use view::{ArrayIndex, ArrayMut, ArrayRef, Iter, IterMut, Span, span};
 
 /// Storage for a fixed count of elements of `T`. Each number picks and builds
 /// its own.
@@ -389,6 +381,83 @@ impl<T> Cells<T> for Empty<T> {
     }
 }
 
+/// Without `alloc`, the storage of an array of a labeled length. It cannot be
+/// built, so no value of it exists: building such an array fails when the
+/// code is built.
+#[cfg(not(feature = "alloc"))]
+pub struct Unallocated<T> {
+    never: Infallible,
+    marker: core::marker::PhantomData<T>,
+}
+
+#[cfg(not(feature = "alloc"))]
+impl<T> Unallocated<T> {
+    /// Any value at all: there is no `Unallocated` to call this on.
+    pub(crate) fn absurd<U>(&self) -> U {
+        match self.never {}
+    }
+}
+
+#[cfg(not(feature = "alloc"))]
+impl<T> Cells<T> for Unallocated<T> {
+    type IntoItems = core::iter::Empty<T>;
+
+    fn into_items(self) -> Self::IntoItems {
+        match self.never {}
+    }
+
+    fn len(&self) -> usize {
+        match self.never {}
+    }
+
+    fn get(&self, _index: usize) -> Option<&T> {
+        match self.never {}
+    }
+
+    fn get_mut(&mut self, _index: usize) -> Option<&mut T> {
+        match self.never {}
+    }
+
+    type IterMut<'a>
+        = core::iter::Empty<&'a mut T>
+    where
+        Self: 'a,
+        T: 'a;
+
+    fn iter_mut(&mut self) -> Self::IterMut<'_> {
+        match self.never {}
+    }
+
+    fn clone_cells(&self) -> Self
+    where
+        T: Clone,
+    {
+        match self.never {}
+    }
+
+    fn eq_cells(&self, _other: &Self) -> bool
+    where
+        T: PartialEq,
+    {
+        match self.never {}
+    }
+
+    fn hash_cells<H: Hasher>(&self, _state: &mut H)
+    where
+        T: Hash,
+    {
+        match self.never {}
+    }
+
+    fn zip_mut(&mut self, _other: &Self, _f: &mut impl FnMut(&mut T, &T)) {
+        match self.never {}
+    }
+
+    fn fold_zip<A>(&self, _other: &Self, _init: A, _f: &mut impl FnMut(A, &T, &T) -> A) -> A {
+        match self.never {}
+    }
+}
+
 impl<T> StaticCells<T> for Empty<T> {
     const LEN: usize = 0;
 
@@ -482,9 +551,9 @@ impl<T, S: StaticCells<T>> StaticCells<T> for Halves<S> {
     }
 }
 
-#[cfg(feature = "alloc")]
 /// A boxed slice is the storage for a labeled length. It is one allocation of
 /// exactly that length, with no spare capacity.
+#[cfg(feature = "alloc")]
 impl<T> Cells<T> for Box<[T]> {
     type IntoItems = alloc::vec::IntoIter<T>;
 
@@ -568,7 +637,6 @@ impl<T> Cells<T> for Box<[T]> {
 // How a number stores an array's elements
 // ---------------------------------------------------------------------------
 
-#[cfg(feature = "alloc")]
 impl crate::sealed::Backing for Z {
     type Repr<T> = Empty<T>;
 
@@ -591,7 +659,6 @@ impl crate::sealed::Backing for Z {
 }
 
 /// Builds the storage for `n`, calling `f` with indices from `offset`.
-#[cfg(feature = "alloc")]
 fn repr_from_offset<N: crate::sealed::Backing, T>(
     n: N,
     offset: usize,
@@ -602,13 +669,11 @@ fn repr_from_offset<N: crate::sealed::Backing, T>(
 
 /// The first `len` elements written from `first`. Dropping it drops them, so a
 /// panic part way through a write leaks nothing.
-#[cfg(feature = "alloc")]
 struct Written<T> {
     first: *mut T,
     len: usize,
 }
 
-#[cfg(feature = "alloc")]
 impl<T> Drop for Written<T> {
     #[allow(unsafe_code)]
     fn drop(&mut self) {
@@ -625,7 +690,6 @@ impl<T> Drop for Written<T> {
 /// # Safety
 ///
 /// `first` must be valid for writes of `len` contiguous, aligned `T`s.
-#[cfg(feature = "alloc")]
 #[allow(unsafe_code)]
 unsafe fn write_from_fn<T>(first: *mut T, len: usize, mut f: impl FnMut(usize) -> T) {
     let mut written = Written { first, len: 0 };
@@ -639,7 +703,6 @@ unsafe fn write_from_fn<T>(first: *mut T, len: usize, mut f: impl FnMut(usize) -
 }
 
 // `Snoc<…Snoc<S, T>…, T>`, with one `Snoc` for each index listed after `;`.
-#[cfg(feature = "alloc")]
 macro_rules! snocs {
     ($inner:ty;) => { $inner };
     ($inner:ty; $first:literal $($rest:literal)*) => { snocs!(Snoc<$inner, T>; $($rest)*) };
@@ -649,7 +712,6 @@ macro_rules! snocs {
 // number of `extra` indices: an inline `const`, worked out when the code is
 // built, so that a static number too large for a `usize` is a compile error
 // here, as it is in `Static::USIZE`, and never a length that wraps.
-#[cfg(feature = "alloc")]
 macro_rules! digit_len {
     ($n:ident; $($extra:literal)*) => {
         const { 8 * $n::USIZE $(+ { let _ = $extra; 1 })* }
@@ -659,7 +721,6 @@ macro_rules! digit_len {
 // `Halves` three deep gives `8 * N::USIZE` slots, and `k` `Snoc`s add `k` more,
 // so the storage for `Dk<N>` holds exactly `8 * N::USIZE + k` elements. Each
 // digit lists the indices of its `k` extra slots, past the `8 * N::USIZE`.
-#[cfg(feature = "alloc")]
 macro_rules! digit_lengths {
     ($($digit:ident: [$($extra:literal)*]),* $(,)?) => {$(
         // No `$digit<N>: Static` bound: it would now imply this impl's own
@@ -745,7 +806,6 @@ macro_rules! digit_lengths {
     )*};
 }
 
-#[cfg(feature = "alloc")]
 digit_lengths! {
     D0: [],
     D1: [0],
@@ -758,7 +818,6 @@ digit_lengths! {
 }
 
 /// The storage that the number `D` picks for elements of `T`.
-#[cfg(feature = "alloc")]
 pub type Repr<D, T> = <D as crate::sealed::Backing>::Repr<T>;
 
 /// A sequence of exactly `D` elements of `T`.
@@ -772,17 +831,35 @@ pub type Repr<D, T> = <D as crate::sealed::Backing>::Repr<T>;
 ///   `IntoIterator` of exact size such as a `Vec`, into a `FixedIterator`.
 ///   Its count is a new label: the length of `v`.
 ///
+/// Collecting into a `Box<Array>` builds the array in place on the heap:
+///
+/// ```
+/// # #[cfg(all(feature = "alloc", feature = "macros"))] {
+/// use entype::array::Array;
+/// use entype::entype;
+/// use entype::iter::FixedIterator;
+///
+/// #[entype]
+/// fn total_length(words: Vec<&str>) -> usize {
+///     let words = entype!(iter words); // its count is a new label `n`
+///     let n = words.count();
+///     let lengths: Box<Array<_, usize>> = words.map(|w| w.len()).collect();
+///     assert_eq!(lengths.dim(), n); // the length is `n`, by type
+///     lengths.iter().sum()
+/// }
+/// assert_eq!(total_length(vec!["a", "bb", "ccc"]), 6);
+/// # }
+/// ```
+///
 /// With the `serde` feature, an array serializes as a plain sequence. It
 /// deserializes only with a static `D`, and it rejects a sequence of the wrong
 /// length.
-#[cfg(feature = "alloc")]
 pub struct Array<D: Nat, T> {
     // The number is not stored beside this: `dim` reads it back, so a
     // run-time length is kept once, in the boxed slice.
     storage: Repr<D, T>,
 }
 
-#[cfg(feature = "alloc")]
 impl<D: Nat, T> Array<D, T> {
     /// Builds an array of `dim` elements, calling `f` with each index in
     /// order. Crate-private: outside, arrays are collected from a
@@ -793,36 +870,26 @@ impl<D: Nat, T> Array<D, T> {
         }
     }
 
-    /// Builds a boxed array of `dim` elements, calling `f` with each index in
-    /// order.
-    ///
-    /// A static array stores its elements inline. So collecting a large one
-    /// builds it on the stack first, and that can overflow the stack. This
-    /// function writes each element straight to the heap instead.
-    ///
-    /// ```
-    /// # #[cfg(all(feature = "alloc", feature = "macros"))] {
-    /// use entype::array::Array;
-    /// use entype::nat::Static;
-    ///
-    /// // 8 MiB, more than a thread's stack by default.
-    /// type N = Static!(1048576);
-    /// let big = Array::from_fn_with_boxed(N::default(), |i| i as u64);
-    /// assert_eq!(big[1000], 1000);
-    /// # }
-    /// ```
+    /// Builds an array of `dim` elements in `dst`, calling `f` with each
+    /// index in order, and returns it there. For a static length, each
+    /// element goes straight to its place, so the array is never on the
+    /// stack. If `f` panics, the elements already written are dropped, and
+    /// `dst` stays uninitialized.
+    #[cfg(feature = "alloc")]
     #[allow(unsafe_code)]
-    pub fn from_fn_with_boxed(dim: D, f: impl FnMut(usize) -> T) -> Box<Self> {
-        let mut array = Box::<Self>::new_uninit();
-        let ptr = array.as_mut_ptr();
+    pub(crate) fn write_from_fn(
+        dst: &mut MaybeUninit<Self>,
+        dim: D,
+        f: impl FnMut(usize) -> T,
+    ) -> &mut Self {
+        let ptr = dst.as_mut_ptr();
         // SAFETY: `ptr` points to memory for a `Self`, so its one field can be
         // written, and `MaybeUninit<X>` has the layout of `X`. Writing it
-        // initializes the array; if `f` panics, the box is freed without
-        // dropping, and `repr_write_from_fn` drops what it wrote.
+        // initializes the array.
         unsafe {
             let storage = &mut *(&raw mut (*ptr).storage).cast::<MaybeUninit<Repr<D, T>>>();
             dim.repr_write_from_fn(storage, f);
-            array.assume_init()
+            dst.assume_init_mut()
         }
     }
 
@@ -844,17 +911,47 @@ impl<D: Nat, T> Array<D, T> {
     /// count `D`.
     ///
     /// [`FixedIterator`]: crate::iter::FixedIterator
-    pub fn fixed_iter(&self) -> Fixed<core::slice::Iter<'_, T>, D> {
-        Fixed::new(<[T]>::iter(self), self.dim())
+    #[allow(unsafe_code)]
+    pub fn fixed_iter(&self) -> Iter<'_, D, T> {
+        // SAFETY: the slice has the array's `D` elements.
+        unsafe { Iter::new(self, self.dim()) }
     }
 
     /// Iterates over the elements by mutable reference, as a
     /// [`FixedIterator`] of count `D`.
     ///
     /// [`FixedIterator`]: crate::iter::FixedIterator
-    pub fn fixed_iter_mut(&mut self) -> Fixed<core::slice::IterMut<'_, T>, D> {
+    #[allow(unsafe_code)]
+    pub fn fixed_iter_mut(&mut self) -> IterMut<'_, D, T> {
         let dim = self.dim();
-        Fixed::new(<[T]>::iter_mut(self), dim)
+        // SAFETY: the slice has the array's `D` elements.
+        unsafe { IterMut::new(self, dim) }
+    }
+
+    /// Returns an element or a part, with no check at run time: what `index`
+    /// gives. `array.get(..)` borrows all the elements, as an [`ArrayRef`].
+    /// See [`ArrayIndex`].
+    #[allow(unsafe_code)]
+    pub fn get<I: ArrayIndex<D, T>>(&self, index: I) -> I::Output<'_> {
+        let cells: &[T] = self;
+        // SAFETY: `cells` holds the array's `D` elements, and the view
+        // borrows the array for as long as what `get` gives lives.
+        let view = unsafe { ArrayRef::from_raw_parts(cells.as_ptr(), self.dim()) };
+        view.get(index)
+    }
+
+    /// Returns an element or a part, mutably, with no check at run time:
+    /// what `index` gives. `array.get_mut(..)` borrows all the elements, as an
+    /// [`ArrayMut`]. See [`ArrayIndex`].
+    #[allow(unsafe_code)]
+    pub fn get_mut<I: ArrayIndex<D, T>>(&mut self, index: I) -> I::OutputMut<'_> {
+        let dim = self.dim();
+        let cells: &mut [T] = self;
+        // SAFETY: `cells` holds the array's `D` elements, and the view
+        // borrows the array mutably for as long as what `get_mut` gives
+        // lives.
+        let view = unsafe { ArrayMut::from_raw_parts(cells.as_mut_ptr(), dim) };
+        index.get_mut(view)
     }
 
     /// Returns the length, as a number of type `D`.
@@ -913,51 +1010,58 @@ impl<D: Nat, T> Array<D, T> {
     ///
     /// Like [`pop`](Self::pop), it compiles only where the types prove
     /// `D >= 1`. So it returns `&T`, not an `Option`. It hides the slice
-    /// method `first`. You can still call that as `a[..].first()`.
+    /// method `first`. You can still call that as `(*a).first()`.
+    #[allow(unsafe_code)]
     pub fn first(&self) -> &T
     where
         D: NatSub<U1>,
     {
-        &(**self)[0]
+        // SAFETY: the types prove `D >= 1`, so element 0 is there.
+        unsafe { (**self).get_unchecked(0) }
     }
 
     /// Mutably borrows the first element.
     ///
     /// Like [`first`](Self::first), it compiles only where the types prove
     /// `D >= 1`.
+    #[allow(unsafe_code)]
     pub fn first_mut(&mut self) -> &mut T
     where
         D: NatSub<U1>,
     {
-        &mut (**self)[0]
+        // SAFETY: as for `first`.
+        unsafe { (**self).get_unchecked_mut(0) }
     }
 
     /// Borrows the last element.
     ///
     /// Like [`first`](Self::first), it compiles only where the types prove
     /// `D >= 1`. It hides the slice method `last`. You can still call that as
-    /// `a[..].last()`.
+    /// `(*a).last()`.
+    #[allow(unsafe_code)]
     pub fn last(&self) -> &T
     where
         D: NatSub<U1>,
     {
-        &(**self)[self.len() - 1]
+        // SAFETY: the types prove `D >= 1`, so element `D - 1` is there.
+        unsafe { (**self).get_unchecked(self.len().wrapping_sub(1)) }
     }
 
     /// Mutably borrows the last element.
     ///
     /// Like [`first`](Self::first), it compiles only where the types prove
     /// `D >= 1`.
+    #[allow(unsafe_code)]
     pub fn last_mut(&mut self) -> &mut T
     where
         D: NatSub<U1>,
     {
-        let last = self.len() - 1;
-        &mut (**self)[last]
+        let last = self.len().wrapping_sub(1);
+        // SAFETY: as for `last`.
+        unsafe { (**self).get_unchecked_mut(last) }
     }
 }
 
-#[cfg(feature = "alloc")]
 impl<D: Nat, T> Array<D, T> {
     /// Splits the array into the first `i` elements and the rest.
     ///
@@ -971,8 +1075,11 @@ impl<D: Nat, T> Array<D, T> {
     /// for a length of `U5`, and `m` for `m + n`. An [`InRange`] from
     /// [`InRange::by_types`] meets them too.
     ///
+    /// [`InRange`]: crate::proof::InRange
+    /// [`InRange::by_types`]: crate::proof::InRange::by_types
+    ///
     /// ```
-    /// # #[cfg(feature = "macros")] {
+    /// # #[cfg(all(feature = "alloc", feature = "macros"))] {
     /// use entype::algebra::{U2, U3, U5, Z};
     /// use entype::array::Array;
     /// use entype::entype;
@@ -981,7 +1088,7 @@ impl<D: Nat, T> Array<D, T> {
     /// let v: Array<U5, usize> = range(Z, U5).collect();
     /// let (head, tail) = v.split_at(U2);
     /// let (_, _): (Array<U2, usize>, Array<U3, usize>) = (head, tail);
-    /// assert_eq!((&head[..], &tail[..]), (&[0, 1][..], &[2, 3, 4][..]));
+    /// assert_eq!((&*head, &*tail), (&[0, 1][..], &[2, 3, 4][..]));
     ///
     /// #[entype]
     /// fn split(x: usize, y: usize) -> usize {
@@ -991,7 +1098,7 @@ impl<D: Nat, T> Array<D, T> {
     ///     let a: Array<_, usize> = range(Z, m + n).collect();
     ///     let (head, tail) = a.split_at(m);
     ///     assert_eq!((head.dim(), tail.dim()), (m, n));
-    ///     tail[0]
+    ///     (*tail)[0]
     /// }
     /// assert_eq!(split(2, 3), 2);
     /// # }
@@ -1014,7 +1121,6 @@ impl<D: Nat, T> Array<D, T> {
     }
 }
 
-#[cfg(feature = "alloc")]
 impl<D: Nat, T: Clone> Clone for Array<D, T> {
     fn clone(&self) -> Self {
         Self {
@@ -1026,27 +1132,22 @@ impl<D: Nat, T: Clone> Clone for Array<D, T> {
 // `Repr<D, T>` is `Copy` exactly when `D` is static and `T` is `Copy`: a
 // static `D` selects inline `Halves`/`Snoc`, a `Poly` a `Box<[T]>`.
 // This impl inherits that split rather than repeating it.
-#[cfg(feature = "alloc")]
 impl<D: Nat, T: Clone> Copy for Array<D, T> where Repr<D, T>: Copy {}
 
-#[cfg(feature = "alloc")]
 impl<D: Nat, T: PartialEq> PartialEq for Array<D, T> {
     fn eq(&self, other: &Self) -> bool {
         self.storage.eq_cells(&other.storage)
     }
 }
 
-#[cfg(feature = "alloc")]
 impl<D: Nat, T: Eq> Eq for Array<D, T> {}
 
-#[cfg(feature = "alloc")]
 impl<D: Nat, T: Hash> Hash for Array<D, T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.storage.hash_cells(state);
     }
 }
 
-#[cfg(feature = "alloc")]
 impl<D: Nat, T: Debug> Debug for Array<D, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.iter()).finish()
@@ -1069,7 +1170,6 @@ impl<D: Nat, T: Debug> Debug for Array<D, T> {
 /// let a: Array<Huge, ()> = Array::default();
 /// assert_eq!(a.len(), 1);
 /// ```
-#[cfg(feature = "alloc")]
 impl<D: Static, T: Default> Default for Array<D, T> {
     fn default() -> Self {
         Self::build(D::default(), |_| T::default())
@@ -1083,13 +1183,13 @@ impl<D: Static, T: Default> Default for Array<D, T> {
 /// does not build.
 ///
 /// ```
-/// use entype::algebra::U3;
+/// use entype::algebra::{U2, U3};
 /// use entype::array::Array;
 ///
 /// let a: Array<U3, i32> = [1, 2, 3].into();
-/// assert_eq!(a[..], [1, 2, 3]);
+/// assert_eq!(*a, [1, 2, 3]);
 /// let b = Array::<U3, _>::from(["x", "y", "z"]);
-/// assert_eq!(b[2], "z");
+/// assert_eq!(b[U2], "z");
 /// ```
 ///
 /// ```compile_fail,E0080
@@ -1102,7 +1202,6 @@ impl<D: Static, T: Default> Default for Array<D, T> {
 /// The check runs when the code is built, like every `const` check on a
 /// generic parameter. So `cargo build` reports the error, but `cargo check`
 /// does not.
-#[cfg(feature = "alloc")]
 impl<D, T, const N: usize> From<[T; N]> for Array<D, T>
 where
     D: Static,
@@ -1128,7 +1227,6 @@ where
 /// one stores them in its `Box<[T]>`. Either way, the elements sit next to
 /// each other in memory. So slice methods work on an array, and a `&[T]`
 /// parameter takes `&array`.
-#[cfg(feature = "alloc")]
 impl<D: Nat, T> core::ops::Deref for Array<D, T> {
     type Target = [T];
 
@@ -1139,7 +1237,6 @@ impl<D: Nat, T> core::ops::Deref for Array<D, T> {
 }
 
 /// Gives the elements as a mutable slice, in index order.
-#[cfg(feature = "alloc")]
 impl<D: Nat, T> core::ops::DerefMut for Array<D, T> {
     #[inline(always)]
     fn deref_mut(&mut self) -> &mut [T] {
@@ -1147,170 +1244,38 @@ impl<D: Nat, T> core::ops::DerefMut for Array<D, T> {
     }
 }
 
-/// A type that can index an [`Array<D, T>`].
-///
-/// There are two kinds of index:
-///
-/// - What indexes a slice, such as `array[i]` or `array[1..3]`. It is checked
-///   at run time, as for a slice.
-/// - Evidence that the index is less than the length, a [`Within<U0, D>`].
-///   There is no bounds check.
-//
-// `Array` has one `Index` impl, over this trait. The compiler looks for an
-// `Index` impl before it knows the index's type; with one impl whose bound
-// has the index as its self type, it puts that bound off until the type is
-// known, rather than trying every kind of evidence against the length.
-#[cfg(feature = "alloc")]
-#[diagnostic::on_unimplemented(
-    message = "the type `Array<{D}, {T}>` cannot be indexed by `{Self}`",
-    label = "not an index of this array",
-    note = "an array of length `D` takes what indexes a slice, or evidence that the index is less than `D`: a proof `InRange` with an upper bound at most `D`, or a number whose type is less than `D`"
-)]
-pub trait ArrayIndex<D: Nat, T> {
-    /// What the index returns: an element or a slice.
-    type Output: ?Sized;
-
-    #[doc(hidden)]
-    fn index(self, array: &Array<D, T>) -> &Self::Output;
-
-    #[doc(hidden)]
-    fn index_mut(self, array: &mut Array<D, T>) -> &mut Self::Output;
-}
-
-// Slice indexing, through the slice: one impl per kind of slice index, not one
-// over `I: SliceIndex<[T]>`, so that a proof matches only its own impl.
-macro_rules! index_as_slice {
-    ($($index:ty),* $(,)?) => {$(
-        #[cfg(feature = "alloc")]
-        impl<D: Nat, T> ArrayIndex<D, T> for $index {
-            type Output = <$index as core::slice::SliceIndex<[T]>>::Output;
-
-            #[inline(always)]
-            fn index(self, array: &Array<D, T>) -> &Self::Output {
-                &(**array)[self]
-            }
-
-            #[inline(always)]
-            fn index_mut(self, array: &mut Array<D, T>) -> &mut Self::Output {
-                &mut (**array)[self]
-            }
-        }
-    )*};
-}
-
-index_as_slice! {
-    usize,
-    core::ops::Range<usize>,
-    core::ops::RangeTo<usize>,
-    core::ops::RangeFrom<usize>,
-    core::ops::RangeFull,
-    core::ops::RangeInclusive<usize>,
-    core::ops::RangeToInclusive<usize>,
-    (core::ops::Bound<usize>, core::ops::Bound<usize>),
-}
-
-/// Indexes the array by an [`ArrayIndex`]: as a slice, or by evidence with no
-/// bounds check.
-#[cfg(feature = "alloc")]
-impl<D, T, I> core::ops::Index<I> for Array<D, T>
+/// Indexes the array by evidence that the index is less than `D`, a
+/// [`Within<U0, D>`]: a proof [`InRange`](crate::proof::InRange), or a number
+/// whose type is less than `D`. There is no check at run time.
+impl<D, T, P> core::ops::Index<P> for Array<D, T>
 where
     D: Nat,
-    I: ArrayIndex<D, T>,
+    P: Within<U0, D>,
 {
-    type Output = I::Output;
+    type Output = T;
 
     #[inline(always)]
-    fn index(&self, index: I) -> &Self::Output {
-        index.index(self)
+    #[allow(unsafe_code)]
+    fn index(&self, index: P) -> &T {
+        // SAFETY: the slice holds the array's `D` elements.
+        unsafe { view::at_proven::<D, T, P>(self, index) }
     }
 }
 
-#[cfg(feature = "alloc")]
-impl<D, T, I> core::ops::IndexMut<I> for Array<D, T>
+impl<D, T, P> core::ops::IndexMut<P> for Array<D, T>
 where
     D: Nat,
-    I: ArrayIndex<D, T>,
+    P: Within<U0, D>,
 {
     #[inline(always)]
-    fn index_mut(&mut self, index: I) -> &mut Self::Output {
-        index.index_mut(self)
-    }
-}
-
-#[cfg(feature = "alloc")]
-impl<D: Nat, T> Array<D, T> {
-    /// The element at `index`, which is evidence that it is less than `D`.
     #[allow(unsafe_code)]
-    #[inline(always)]
-    fn at_proven<P: Within<U0, D>>(&self, index: P) -> &T {
-        let i = index.n().to_usize();
-        debug_assert!(i < self.len());
-        // SAFETY: `Within` is sealed, so `index` is a proof checked at
-        // run time that its number or index is below a bound that `NatCmp`
-        // puts at or below `D`, or a number whose type `NatCmp` puts below
-        // `D`. Those comparisons are true: `Nat` is sealed, and each static
-        // number has one type (`D0` needs a tail that is not zero). Every
-        // number of type `D` holds the length. So `i` is less than the
-        // length.
-        unsafe { (**self).get_unchecked(i) }
+    fn index_mut(&mut self, index: P) -> &mut T {
+        // SAFETY: the slice holds the array's `D` elements.
+        unsafe { view::at_proven_mut::<D, T, P>(self, index) }
     }
-
-    /// The element at `index`, mutably. See [`at_proven`](Self::at_proven).
-    #[allow(unsafe_code)]
-    #[inline(always)]
-    fn at_proven_mut<P: Within<U0, D>>(&mut self, index: P) -> &mut T {
-        let i = index.n().to_usize();
-        debug_assert!(i < self.len());
-        // SAFETY: as for `at_proven`.
-        unsafe { (**self).get_unchecked_mut(i) }
-    }
-}
-
-// Indexing by evidence that the index is less than the length,
-// `Within<U0, D>`: an `InRange` with an upper bound at most `D`,
-// as `below` and `position` give, or a number whose type is less than `D`.
-// There is no bounds check. One impl per kind of evidence, since a blanket
-// impl over `P: Within<U0, D>` would overlap the slice indexing above.
-macro_rules! index_by_evidence {
-    ($([$($params:tt)*] $index:ty),* $(,)?) => {$(
-        // Errors name the indexing, not the evidence inside.
-        #[cfg(feature = "alloc")]
-        #[diagnostic::do_not_recommend]
-        impl<D: Nat, T, $($params)*> ArrayIndex<D, T> for $index
-        where
-            $index: Within<U0, D>,
-        {
-            type Output = T;
-
-            #[inline(always)]
-            fn index(self, array: &Array<D, T>) -> &T {
-                array.at_proven(self)
-            }
-
-            #[inline(always)]
-            fn index_mut(self, array: &mut Array<D, T>) -> &mut T {
-                array.at_proven_mut(self)
-            }
-        }
-    )*};
-}
-
-index_by_evidence! {
-    [LB, A, UB, DL, DU] InRange<LB, A, UB, DL, DU>,
-    [] Z,
-    [N: Static] D0<N>,
-    [N: Static] D1<N>,
-    [N: Static] D2<N>,
-    [N: Static] D3<N>,
-    [N: Static] D4<N>,
-    [N: Static] D5<N>,
-    [N: Static] D6<N>,
-    [N: Static] D7<N>,
-    [Cx, F: Form] Poly<Cx, F>,
 }
 
 /// Iterates over the elements by mutable reference, in index order.
-#[cfg(feature = "alloc")]
 impl<'a, D: Nat, T> IntoIterator for &'a mut Array<D, T> {
     type Item = &'a mut T;
     type IntoIter = core::slice::IterMut<'a, T>;
@@ -1320,7 +1285,6 @@ impl<'a, D: Nat, T> IntoIterator for &'a mut Array<D, T> {
     }
 }
 
-#[cfg(feature = "alloc")]
 impl<'a, D: Nat, T> IntoIterator for &'a Array<D, T> {
     type Item = &'a T;
     type IntoIter = core::slice::Iter<'a, T>;
@@ -1330,7 +1294,6 @@ impl<'a, D: Nat, T> IntoIterator for &'a Array<D, T> {
     }
 }
 
-#[cfg(feature = "alloc")]
 impl<D: Nat, T> IntoIterator for Array<D, T> {
     type Item = T;
     type IntoIter = <Repr<D, T> as Cells<T>>::IntoItems;
@@ -1341,27 +1304,125 @@ impl<D: Nat, T> IntoIterator for Array<D, T> {
     }
 }
 
+/// The elements of an array, moved out, as a
+/// [`FixedIterator`](crate::iter::FixedIterator) of count `D`: what
+/// [`IntoFixedIterator`] gives for an `Array`.
+///
+/// It holds the storage and the positions of the first and last elements not
+/// yet moved out. The count is the length, so it never checks where the
+/// elements end. When it is dropped, it drops the elements not moved out.
+pub struct IntoIter<D: Nat, T> {
+    storage: core::mem::ManuallyDrop<Repr<D, T>>,
+    front: usize,
+    back: usize,
+    dim: D,
+}
+
+impl<D: Nat, T> IntoIter<D, T> {
+    /// The first element of the storage. Read again on each call, since
+    /// storage held inline moves with the iterator.
+    #[inline(always)]
+    fn base(&mut self) -> *mut T {
+        D::repr_as_mut_slice(&mut self.storage).as_mut_ptr()
+    }
+}
+
+// SAFETY: `count` is the stored `dim`, the length of the storage. The
+// elements from `front` up to `back` are the ones not moved out. Each call
+// moves out the one at an end and moves that end inward. The caller makes at
+// most `dim` calls in all, so the ends never pass each other.
+#[allow(unsafe_code)]
+unsafe impl<D: Nat, T> crate::iter::FixedIterator for IntoIter<D, T> {
+    type Item = T;
+    type COUNT = D;
+
+    #[inline(always)]
+    fn count(&self) -> D {
+        self.dim
+    }
+
+    #[inline(always)]
+    unsafe fn next_unchecked(&mut self) -> T {
+        let i = self.front;
+        self.front = i.wrapping_add(1);
+        // SAFETY: `i` is before `back`, so the element there is in the
+        // storage and not moved out yet. It is not read again.
+        unsafe { self.base().wrapping_add(i).read() }
+    }
+}
+
+// SAFETY: as for `FixedIterator`, from the back.
+#[allow(unsafe_code)]
+unsafe impl<D: Nat, T> crate::iter::DoubleEndedFixedIterator for IntoIter<D, T> {
+    #[inline(always)]
+    unsafe fn next_back_unchecked(&mut self) -> T {
+        self.back = self.back.wrapping_sub(1);
+        let i = self.back;
+        // SAFETY: as for `next_unchecked`.
+        unsafe { self.base().wrapping_add(i).read() }
+    }
+}
+
+impl<D: Nat, T> Drop for IntoIter<D, T> {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        let (front, back) = (self.front, self.back);
+        let rest = core::ptr::slice_from_raw_parts_mut(
+            self.base().wrapping_add(front),
+            back.wrapping_sub(front),
+        );
+        // SAFETY: the elements from `front` up to `back` are the ones not
+        // moved out, so each is dropped once. Then the storage is freed
+        // without dropping any element again, and it is not used after.
+        unsafe {
+            core::ptr::drop_in_place(rest);
+            D::repr_free_cells(&mut self.storage);
+        }
+    }
+}
+
+impl<D: Nat, T> Debug for IntoIter<D, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IntoIter")
+            .field("dim", &self.dim)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Iterates as an [`Iterator`], through [`Counted`](crate::iter::Counted).
+impl<D: Nat, T> IntoIterator for IntoIter<D, T> {
+    type Item = T;
+    type IntoIter = crate::iter::Counted<Self>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        crate::iter::Counted::new(self)
+    }
+}
+
 /// Moves the elements out, as a
 /// [`FixedIterator`](crate::iter::FixedIterator) of count `D`.
-#[cfg(feature = "alloc")]
 impl<D: Nat, T> IntoFixedIterator for Array<D, T> {
     type Item = T;
     type COUNT = D;
-    type IntoFixedIter = Fixed<<Repr<D, T> as Cells<T>>::IntoItems, D>;
+    type IntoFixedIter = IntoIter<D, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
         let dim = self.dim();
-        Fixed::new(self.storage.into_items(), dim)
+        IntoIter {
+            storage: core::mem::ManuallyDrop::new(self.storage),
+            front: 0,
+            back: dim.value(),
+            dim,
+        }
     }
 }
 
 /// Iterates over the elements by reference, as [`Array::fixed_iter`] does.
-#[cfg(feature = "alloc")]
 impl<'a, D: Nat, T> IntoFixedIterator for &'a Array<D, T> {
     type Item = &'a T;
     type COUNT = D;
-    type IntoFixedIter = Fixed<core::slice::Iter<'a, T>, D>;
+    type IntoFixedIter = Iter<'a, D, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
@@ -1371,11 +1432,10 @@ impl<'a, D: Nat, T> IntoFixedIterator for &'a Array<D, T> {
 
 /// Iterates over the elements by mutable reference, as
 /// [`Array::fixed_iter_mut`] does.
-#[cfg(feature = "alloc")]
 impl<'a, D: Nat, T> IntoFixedIterator for &'a mut Array<D, T> {
     type Item = &'a mut T;
     type COUNT = D;
-    type IntoFixedIter = Fixed<core::slice::IterMut<'a, T>, D>;
+    type IntoFixedIter = IterMut<'a, D, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
@@ -1443,10 +1503,16 @@ impl core::fmt::Display for LengthMismatch {
 /// [`Matrix::dot`][matrix-dot].
 ///
 /// The error type is [`Infallible`] when the types prove the lengths
-/// [`Equal`], and [`LengthMismatch`] otherwise.
+/// [`Equal`], and [`LengthMismatch`] when only the run-time values decide.
+/// When the types prove them different, there is no impl.
 ///
 #[cfg_attr(feature = "alloc", doc = "[matrix-dot]: crate::matrix::Matrix::dot")]
 #[cfg_attr(not(feature = "alloc"), doc = "[matrix-dot]: crate#features")]
+#[diagnostic::on_unimplemented(
+    message = "the two lengths differ, by type",
+    label = "the types prove them `{Self}`, not `Equal`",
+    note = "the check at run time would always fail, so this does not compile"
+)]
 pub trait ZipOutcome: Ordering {
     /// [`Infallible`] for [`Equal`], and [`LengthMismatch`] otherwise.
     type Error;
@@ -1474,7 +1540,7 @@ macro_rules! fallible_zip {
         }
     )*};
 }
-fallible_zip!(Less, Greater, AtMost, AtLeast, core::cmp::Ordering);
+fallible_zip!(AtMost, AtLeast, core::cmp::Ordering);
 
 #[cfg(all(test, feature = "alloc"))]
 mod tests {
@@ -1553,7 +1619,6 @@ mod tests {
         assert_eq!(rest, original);
     }
 
-    #[cfg(feature = "alloc")]
     #[test]
     fn pop_dyn_agrees_with_static() {
         // `pop` needs a length the types prove is at least one, such as
@@ -1580,7 +1645,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "alloc")]
     #[test]
     fn append_with_dyn_operand_is_dyn() {
         let a = sample::<U2>();
@@ -1675,7 +1739,6 @@ mod tests {
     // Dynamic agrees with static, element for element
     // -----------------------------------------------------------------
 
-    #[cfg(feature = "alloc")]
     #[test]
     fn dyn_agrees_with_static_elementwise() {
         let statik = Array::<U6, i32>::build(<U6>::default(), |i| (i as i32) * (i as i32));
@@ -1688,7 +1751,6 @@ mod tests {
     // Trait impls
     // -----------------------------------------------------------------
 
-    #[cfg(feature = "alloc")]
     #[test]
     fn copy_for_static_clone_for_dyn() {
         fn assert_copy<T: Copy>(_: T) {}

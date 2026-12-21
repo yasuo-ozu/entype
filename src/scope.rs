@@ -178,7 +178,7 @@
 //!
 //! let x: Array<U2, u8> = [1, 2].into();
 //! let y: Array<U3, u8> = [3, 4, 5].into();
-//! assert_eq!(joined(x, y)[..], [1, 2, 3, 4, 5]);
+//! assert_eq!(*joined(x, y), [1, 2, 3, 4, 5]);
 //! assert_eq!(odd(U3::default()).value(), 4);
 //! # }
 //! ```
@@ -202,7 +202,7 @@
 //! #[entype(N = M + 1)]
 //! impl<M, N> Table<M, N> {
 //!     fn total(&self) -> u64 {
-//!         self.sums[self.sums.len() - 1]
+//!         (*self.sums)[self.sums.len() - 1]
 //!     }
 //! }
 //!
@@ -258,9 +258,8 @@
 use crate::algebra::NatMul;
 use crate::algebra::form::{CCons, CNil};
 use crate::algebra::{Inf, NatSubst, Subst, U1, Z};
-#[cfg(feature = "alloc")]
 use crate::array::Array;
-use crate::iter::{Fixed, FixedIterator, Rewritten};
+use crate::iter::{FixedIterator, LabeledIter, Rewritten};
 #[cfg(feature = "alloc")]
 use crate::matrix::Matrix;
 use crate::nat::{Label, Nat};
@@ -685,7 +684,6 @@ impl<B, A> Rewrite<'_, B, A> {
     ///
     /// If the new length is a labeled number, the elements stay where they
     /// are. If it is a static number, they move into the array.
-    #[cfg(feature = "alloc")]
     #[allow(unsafe_code)]
     pub fn array<D, T>(&self, array: Array<D, T>) -> Array<Subst<D, B, A>, T>
     where
@@ -803,7 +801,6 @@ impl<B, A> SideSubst<B, A> for Inf {
 /// # Safety
 ///
 /// `Y` must be `X`.
-#[cfg(feature = "alloc")]
 #[allow(unsafe_code)]
 unsafe fn same_type<X, Y>(x: X) -> Y {
     debug_assert_eq!(core::mem::size_of::<X>(), core::mem::size_of::<Y>());
@@ -839,14 +836,17 @@ impl<Cx, S> Binder<Cx, S> {
     pub fn bind_iter<I, It>(
         self,
         iter: I,
-    ) -> (Fixed<It, Poly<Cx, LabelForm<S>>>, Binder<Cx, CCons<Z, S>>)
+    ) -> (
+        LabeledIter<It, Poly<Cx, LabelForm<S>>>,
+        Binder<Cx, CCons<Z, S>>,
+    )
     where
         I: IntoIterator<IntoIter = It>,
         It: ExactSizeIterator,
     {
         let iter = iter.into_iter();
         let (len, next) = self.bind(iter.len());
-        (Fixed::new(iter, len), next)
+        (LabeledIter::new(iter, len), next)
     }
 
     /// Takes the next slot of this context, whose label is not given out
@@ -869,13 +869,13 @@ impl<Cx, S> Slot<Cx, S> {
     /// Labels the length of `iter` with this slot's label, making it a
     /// [`FixedIterator`] of that length: `entype!(iter v)`. The length is what
     /// [`ExactSizeIterator::len`] says now.
-    pub fn bind_iter<I, It>(self, iter: I) -> Fixed<It, Poly<Cx, LabelForm<S>>>
+    pub fn bind_iter<I, It>(self, iter: I) -> LabeledIter<It, Poly<Cx, LabelForm<S>>>
     where
         I: IntoIterator<IntoIter = It>,
         It: ExactSizeIterator,
     {
         let iter = iter.into_iter();
         let len = self.bind(iter.len());
-        Fixed::new(iter, len)
+        LabeledIter::new(iter, len)
     }
 }

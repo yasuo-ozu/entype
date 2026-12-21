@@ -27,7 +27,9 @@
 //!   [proof](crate::proof::InRange) that it is below that number.
 //! - [`indices_in`] is [`range`], with each number as a proof that it lies in
 //!   the range.
-//! - [`Fixed`] wraps an ordinary iterator and its count.
+//! - In a function with `#[entype]`, `entype!(iter v)` turns `v`, an
+//!   `IntoIterator` of exact size such as a `Vec`, into a [`LabeledIter`]. Its
+//!   count is a new label: the length of `v`.
 //!
 //! [`IntoFixedIterator`] is to `FixedIterator` what [`IntoIterator`] is to
 //! [`Iterator`]. These types implement it:
@@ -73,23 +75,13 @@
 //! # }
 //! ```
 //!
-#![cfg_attr(not(feature = "alloc"), doc = "[`Array`]: crate::array")]
-#![cfg_attr(
-    feature = "alloc",
-    doc = "[array-fixed-iter]: crate::array::Array::fixed_iter"
-)]
-#![cfg_attr(not(feature = "alloc"), doc = "[array-fixed-iter]: crate::array")]
-#![cfg_attr(
-    feature = "alloc",
-    doc = "[array-fixed-iter-mut]: crate::array::Array::fixed_iter_mut"
-)]
-#![cfg_attr(not(feature = "alloc"), doc = "[array-fixed-iter-mut]: crate::array")]
+#![doc = "[array-fixed-iter]: crate::array::Array::fixed_iter"]
+#![doc = "[array-fixed-iter-mut]: crate::array::Array::fixed_iter_mut"]
 
 use crate::algebra::{
     D0, D1, D2, D3, D4, D5, D6, D7, Diff, Inc, Min, NatAdd, NatInc, NatMin, NatMul, NatSub, Prod,
     Sum, U0, U1, Z,
 };
-#[cfg(feature = "alloc")]
 use crate::array::Array;
 use crate::nat::{Nat, Static};
 use crate::proof::{InRange, Within};
@@ -426,7 +418,7 @@ pub unsafe trait FixedIterator {
     ///     let a: Array<_, _> = range(Z, n).map(|x| x * 10).collect();
     ///     if let Some(p) = i.at_most(n) {
     ///         let head: Array<_, _> = a.fixed_iter().take(p).copied().collect(); // count `i`
-    ///         assert_eq!((head.dim(), &head[..]), (i, &[0, 10][..]));
+    ///         assert_eq!((head.dim(), &*head), (i, &[0, 10][..]));
     ///     }
     /// }
     /// take_a_checked_prefix();
@@ -476,10 +468,10 @@ pub unsafe trait FixedIterator {
     ///     let a: Array<_, _> = range(Z, m + n).map(|x| x * 10).collect();
     ///     // `m <= m + n`, so `skip(m)` leaves `n` items: an array of length `n`.
     ///     let tail: Array<_, _> = a.fixed_iter().skip(m).copied().collect();
-    ///     assert_eq!((tail.dim(), &tail[..]), (n, &[20, 30, 40][..]));
+    ///     assert_eq!((tail.dim(), &*tail), (n, &[20, 30, 40][..]));
     ///     // `range(m, m + n)` counts `n` the same way, so the two zip.
     ///     let pairs: Array<_, _> = range(m, m + n).zip_exact(tail.into_fixed_iter()).collect();
-    ///     assert_eq!(pairs[0], (2, 20));
+    ///     assert_eq!((*pairs)[0], (2, 20));
     /// }
     /// skip_a_sum();
     /// # }
@@ -565,11 +557,10 @@ pub unsafe trait FixedIterator {
     ///
     /// let a: Array<U3, usize> = range(Z, U3::default()).collect();
     /// let v: Vec<usize> = range(Z, U3::default()).map(|i| i * 10).collect();
-    /// assert_eq!((&a[..], &v[..]), (&[0, 1, 2][..], &[0, 10, 20][..]));
+    /// assert_eq!((&*a, &*v), (&[0, 1, 2][..], &[0, 10, 20][..]));
     /// # }
     /// ```
     ///
-    #[cfg_attr(not(feature = "alloc"), doc = "[`Array`]: crate::array")]
     fn collect<C>(self) -> C
     where
         Self: Sized,
@@ -582,6 +573,7 @@ pub unsafe trait FixedIterator {
     /// the second items. Each is a [`FromFixedIterator`] of count `COUNT`.
     ///
     /// ```
+    /// # #[cfg(feature = "alloc")] {
     /// use entype::algebra::{U3, Z};
     /// use entype::array::Array;
     /// use entype::iter::{FixedIterator, range};
@@ -591,8 +583,8 @@ pub unsafe trait FixedIterator {
     ///     a.fixed_iter().map(|&x| (x, x * 10)).collect_unzip();
     /// assert_eq!(left, a);
     /// assert_eq!(right, [0, 10, 20]);
+    /// # }
     /// ```
-    #[cfg(feature = "alloc")]
     fn collect_unzip<A, B, FromA, FromB>(self) -> (FromA, FromB)
     where
         Self: Sized + FixedIterator<Item = (A, B)>,
@@ -846,7 +838,49 @@ pub trait FromFixedIterator<T, N: Nat>: Sized {
     fn from_fixed_iter<I: FixedIterator<Item = T, COUNT = N>>(iter: I) -> Self;
 }
 
+/// Collects into a boxed array, built in place on the heap.
+///
+/// A static array stores its elements inline. So collecting a large one into
+/// an `Array` builds it on the stack first, and that can overflow the stack.
+/// Collecting into a `Box<Array>` writes each element straight to the heap
+/// instead.
+///
+/// ```
+/// # #[cfg(all(feature = "alloc", feature = "macros"))] {
+/// use entype::algebra::Z;
+/// use entype::array::Array;
+/// use entype::iter::{FixedIterator, range};
+/// use entype::nat::Static;
+///
+/// // 8 MiB, more than a thread's stack by default.
+/// type N = Static!(1048576);
+/// let big: Box<Array<N, u64>> = range(Z, N::default()).map(|i| i as u64).collect();
+/// assert_eq!((**big)[1000], 1000);
+/// # }
+/// ```
 #[cfg(feature = "alloc")]
+impl<T, N: Nat> FromFixedIterator<T, N> for alloc::boxed::Box<Array<N, T>> {
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    fn from_fixed_iter<I: FixedIterator<Item = T, COUNT = N>>(mut iter: I) -> Self {
+        let len = iter.count();
+        let mut array = alloc::boxed::Box::<Array<N, T>>::new_uninit();
+        Array::write_from_fn(
+            &mut array,
+            len,
+            #[inline(always)]
+            |_| {
+                // SAFETY: `iter` came by value, so `next_unchecked` had not
+                // been called on it, and `write_from_fn` calls this once per
+                // element: `count()` times.
+                unsafe { iter.next_unchecked() }
+            },
+        );
+        // SAFETY: `write_from_fn` initialized it.
+        unsafe { array.assume_init() }
+    }
+}
+
 impl<T, N: Nat> FromFixedIterator<T, N> for Array<N, T> {
     #[allow(unsafe_code)]
     #[inline(always)]
@@ -981,7 +1015,7 @@ macro_rules! into_counted {
 }
 
 into_counted! {
-    impl[I, LEN] Fixed<I, LEN>;
+    impl[I, N] LabeledIter<I, N>;
     impl[I, N] Rewritten<I, N>;
     impl[A, B] Zip<A, B>;
     impl[A, B] ZipExact<A, B>;
@@ -1004,38 +1038,34 @@ into_counted! {
     impl[P, B, N] IndicesIn<P, B, N>;
 }
 
-/// An [`Iterator`] paired with its count, as a [`FixedIterator`].
+/// The [`FixedIterator`] that `entype!(iter v)` makes: the iterator of `v`,
+/// with its length as a label.
+///
+/// The length comes from [`ExactSizeIterator::len`], which may be wrong. So
+/// each item is checked: if the iterator runs out before its count,
+/// `next_unchecked` panics. Extra items are never yielded.
 #[derive(Clone, Debug)]
-pub struct Fixed<I, LEN> {
+pub struct LabeledIter<I, N> {
     iter: I,
-    len: LEN,
+    len: N,
 }
 
-impl<I: Iterator, LEN: Nat> Fixed<I, LEN> {
-    /// Pairs `iter` with its count `len`.
-    ///
-    /// The count is not checked:
-    ///
-    /// - If `iter` yields fewer items, `next_unchecked` panics when it runs
-    ///   out.
-    /// - If `iter` yields more items, the extra ones are never yielded.
-    pub fn new(iter: impl IntoIterator<IntoIter = I>, len: LEN) -> Self {
-        Fixed {
-            iter: iter.into_iter(),
-            len,
-        }
+impl<I: Iterator, N: Nat> LabeledIter<I, N> {
+    /// Pairs `iter` with its length `len`, as `entype!(iter v)` does.
+    pub(crate) fn new(iter: I, len: N) -> Self {
+        LabeledIter { iter, len }
     }
 }
 
 // SAFETY: `count` is the stored `len`, and `next_unchecked` returns the
 // iterator's next item or panics if there is none.
 #[allow(unsafe_code)]
-unsafe impl<I: Iterator, LEN: Nat> FixedIterator for Fixed<I, LEN> {
+unsafe impl<I: Iterator, N: Nat> FixedIterator for LabeledIter<I, N> {
     type Item = I::Item;
-    type COUNT = LEN;
+    type COUNT = N;
 
     #[inline(always)]
-    fn count(&self) -> LEN {
+    fn count(&self) -> N {
         self.len
     }
 
@@ -1050,7 +1080,7 @@ unsafe impl<I: Iterator, LEN: Nat> FixedIterator for Fixed<I, LEN> {
 
 // SAFETY: as for `FixedIterator`, from the back.
 #[allow(unsafe_code)]
-unsafe impl<I: DoubleEndedIterator, LEN: Nat> DoubleEndedFixedIterator for Fixed<I, LEN> {
+unsafe impl<I: DoubleEndedIterator, N: Nat> DoubleEndedFixedIterator for LabeledIter<I, N> {
     #[inline(always)]
     #[allow(unsafe_code)]
     unsafe fn next_back_unchecked(&mut self) -> I::Item {
@@ -2201,7 +2231,7 @@ unsafe impl<P: Nat, B: Nat, N: Nat> DoubleEndedFixedIterator for IndicesIn<P, B,
 ///     for i in indices(n) {
 ///         out[i] = a[i] + b[i]; // no bounds checks
 ///     }
-///     assert_eq!(out[..], [0, 11, 22, 33]);
+///     assert_eq!(*out, [0, 11, 22, 33]);
 /// }
 /// add_by_indices();
 /// # }

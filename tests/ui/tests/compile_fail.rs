@@ -679,7 +679,7 @@ mod fail_from_array_of_another_length {
 #[subcrate(
     ::entype,
     should_error = "E0277",
-    should_error = "cannot be indexed",
+    should_error = "does not show that a number lies in",
     should_spanned = "a[p]"
 )]
 mod fail_index_by_lower_bound_only {
@@ -792,7 +792,7 @@ mod fail_take_more_than_count {
 #[subcrate(
     ::entype,
     should_error = "E0277",
-    should_error = "cannot be indexed",
+    should_error = "does not show that a number lies in",
     should_spanned = "a[i]"
 )]
 mod fail_index_by_unordered_label {
@@ -814,7 +814,7 @@ mod fail_index_by_unordered_label {
 #[subcrate(
     ::entype,
     should_error = "E0277",
-    should_error = "cannot be indexed",
+    should_error = "does not show that a number lies in",
     should_spanned = "a[p]"
 )]
 mod fail_index_by_le_proof {
@@ -839,7 +839,7 @@ mod fail_index_by_le_proof {
 #[subcrate(
     ::entype,
     should_error = "E0277",
-    should_error = "cannot be indexed",
+    should_error = "does not show that a number lies in",
     should_spanned = "b[at]"
 )]
 mod fail_position_in_another_length {
@@ -1189,6 +1189,23 @@ mod fail_range_unordered_labels {
         let n = entype!(2);
         let m = entype!(5);
         let _ = range(n, m);
+    }
+}
+
+/// 3 columns and 2 rows differ by type, so `dot` would always fail.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "the two lengths differ, by type"
+)]
+mod fail_dot_of_unequal_inner_sizes {
+    use entype::algebra::{U2, U3};
+    use entype::matrix::Matrix;
+
+    pub fn f() {
+        let a = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| r + c);
+        let b = Matrix::from_fn_with(U2::default(), U2::default(), |r, c| r * c);
+        let _ = a.dot(&b);
     }
 }
 
@@ -3268,5 +3285,66 @@ mod fail_matrix_index_a_column_out_of_range {
 
     pub fn f(m: &Matrix<U2, U3, i32>) -> i32 {
         m[(U0, U3)]
+    }
+}
+
+/// A plain `usize` is no index of an array: it would need a check at run
+/// time. The note says how to make the evidence on purpose.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "`{integer}` does not show that a number lies in `Z..D3<Z>`",
+    should_error = "i.below(n)"
+)]
+mod fail_array_index_by_a_plain_usize {
+    use entype::algebra::U3;
+    use entype::array::Array;
+
+    pub fn f(a: &Array<U3, i32>) -> i32 {
+        a[0]
+    }
+}
+
+/// An `ArrayMut` borrows the array mutably, as `&mut [T]` does.
+#[subcrate(::entype, should_error = "E0502")]
+mod fail_array_used_while_an_array_ref_borrows_it {
+    use entype::algebra::{U0, U3};
+    use entype::array::Array;
+
+    pub fn f(a: &mut Array<U3, i32>) -> i32 {
+        let mut r = a.get_mut(..);
+        let x = a[U0];
+        r[U0] = 1;
+        x
+    }
+}
+
+/// `get(U6..)` on a view of 3 starts past the end, by type.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "cannot `get` by `std::ops::RangeFrom<D6<Z>>`"
+)]
+mod fail_get_from_past_the_end {
+    use entype::algebra::{U3, U6};
+    use entype::array::Array;
+
+    pub fn f(a: &Array<U3, i32>) -> usize {
+        a.get(U6..).len()
+    }
+}
+
+/// `span(U3, U1)` ends before it starts: `1 - 3` is not a number.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "cannot subtract `D3<Z>`"
+)]
+mod fail_span_that_ends_before_it_starts {
+    use entype::algebra::{U1, U3};
+    use entype::array::{Array, span};
+
+    pub fn f(a: &Array<U3, i32>) -> usize {
+        a.get(span(U3, U1)).len()
     }
 }

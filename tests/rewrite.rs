@@ -162,7 +162,7 @@ mod with_alloc {
                 .collect()
         })
         .unwrap();
-        assert_eq!(z[..], [0, 11, 22, 33, 44, 55]);
+        assert_eq!(*z, [0, 11, 22, 33, 44, 55]);
     }
 
     #[test]
@@ -171,7 +171,7 @@ mod with_alloc {
         let b = entype!(4);
         let v = range(Z, b).map(|i| i as u64).collect();
         let w: Array<U4, u64> = if_equal(U4::default(), b, |rw| rw.array(v)).unwrap();
-        assert_eq!(w[..], [0, 1, 2, 3]);
+        assert_eq!(*w, [0, 1, 2, 3]);
         assert_eq!(core::mem::size_of_val(&w), 4 * 8);
     }
 

@@ -350,14 +350,11 @@ impl<LB, N, UB, DL, DU> crate::sealed::Sealed for InRange<LB, N, UB, DL, DU> {}
 /// This trait is sealed, so only this crate implements it. The uses above rely
 /// on that.
 ///
-#[cfg_attr(
-    feature = "alloc",
-    doc = "[array-split-at]: crate::array::Array::split_at"
-)]
-#[cfg_attr(not(feature = "alloc"), doc = "[array-split-at]: crate::array")]
+#[doc = "[array-split-at]: crate::array::Array::split_at"]
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not show that a number lies in `{LB}..{UB}`",
-    note = "use a proof `InRange` within those bounds, or a number whose type lies in them"
+    note = "use a proof `InRange` within those bounds, or a number whose type lies in them",
+    note = "to check a `usize` at run time, make the proof on purpose, as `i.below(n)`"
 )]
 pub trait Within<LB, UB>: Evidence {}
 

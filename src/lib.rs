@@ -111,30 +111,27 @@ pub mod prelude {
 mod sealed {
     pub trait Sealed {}
 
-    /// The seal of `Nat`, and with `alloc` the storage of an `Array`.
+    /// The seal of `Nat`, and the storage of an `Array`.
     ///
     /// `Nat` has this trait as a supertrait. Only the crate's number types
     /// implement it, one impl each, and other crates cannot name it, so they
     /// cannot implement `Nat`.
     ///
-    /// With `alloc` it also picks and builds the storage of an `Array` of that
-    /// length:
+    /// It also picks and builds the storage of an `Array` of that length:
     ///
     /// - A static number stores its elements inline, in a tree of `Halves` and
     ///   `Snoc`, laid out as `[T; N]`.
-    /// - A labeled number, a `Poly`, stores them in a `Box<[T]>`.
+    /// - A labeled number, a `Poly`, stores them in a `Box<[T]>`. Without
+    ///   `alloc`, its storage cannot be built.
     ///
-    /// Without `alloc` there is no `Array`, and the trait has no items. Its
-    /// impls are then below; with `alloc` they are in `array` and `poly`.
+    /// The impls are in `array` (static numbers) and `poly` (labeled numbers).
     #[doc(hidden)]
     pub trait Backing {
         /// The storage type. It holds exactly this many `T`.
-        #[cfg(feature = "alloc")]
         type Repr<T>: crate::array::Cells<T>;
 
         /// Builds storage of this length. It calls `f` with each index in
         /// `0..value()`, in order.
-        #[cfg(feature = "alloc")]
         fn repr_from_fn<T>(self, f: impl FnMut(usize) -> T) -> Self::Repr<T>;
 
         /// Like `repr_from_fn`, but writes the storage into `dst` and returns a
@@ -144,7 +141,6 @@ mod sealed {
         /// `dst`. So the whole storage is never on the stack. If `f` panics,
         /// the elements already written are dropped, and `dst` stays
         /// uninitialized.
-        #[cfg(feature = "alloc")]
         fn repr_write_from_fn<T>(
             self,
             dst: &mut core::mem::MaybeUninit<Self::Repr<T>>,
@@ -163,17 +159,27 @@ mod sealed {
         /// `storage` must have been built by this trait's methods, for a number
         /// of this type. From any other storage, a labeled number could get a
         /// value that its labels do not have.
-        #[cfg(feature = "alloc")]
         #[allow(unsafe_code)]
         unsafe fn repr_dim<T>(storage: &Self::Repr<T>) -> Self;
 
         /// Returns the storage as a slice, in index order.
-        #[cfg(feature = "alloc")]
         fn repr_as_slice<T>(storage: &Self::Repr<T>) -> &[T];
 
         /// Returns the storage as a mutable slice, in index order.
-        #[cfg(feature = "alloc")]
         fn repr_as_mut_slice<T>(storage: &mut Self::Repr<T>) -> &mut [T];
+
+        /// Frees `storage` in place without dropping its elements, which the
+        /// caller has already moved out or dropped. Storage held inline owns
+        /// nothing more, so by default this does nothing. It never reads the
+        /// storage as a whole: its elements may no longer be valid.
+        ///
+        /// # Safety
+        ///
+        /// `storage` is not used after this.
+        #[allow(unsafe_code)]
+        unsafe fn repr_free_cells<T>(storage: &mut core::mem::ManuallyDrop<Self::Repr<T>>) {
+            let _ = storage;
+        }
 
         /// Moves the elements of `cells` into storage of this length, in
         /// order. `cells` must hold exactly `value()` elements.
@@ -182,7 +188,6 @@ mod sealed {
         ///   ones are dropped.
         /// - For a labeled number, boxed cells are kept as they are, with
         ///   their allocation.
-        #[cfg(feature = "alloc")]
         fn repr_from_cells<T>(self, cells: impl crate::array::Cells<T>) -> Self::Repr<T>
         where
             Self: Sized,
@@ -193,7 +198,6 @@ mod sealed {
 
         /// Builds storage of this length, with a clone of `value` in every
         /// slot.
-        #[cfg(feature = "alloc")]
         fn repr_repeat<T: Clone>(self, value: T) -> Self::Repr<T>
         where
             Self: Sized,
@@ -203,7 +207,6 @@ mod sealed {
 
         /// Collects `items` into storage of this length. Returns `None` unless
         /// there are exactly `value()` items.
-        #[cfg(feature = "alloc")]
         fn repr_try_from_iter<T>(self, items: impl IntoIterator<Item = T>) -> Option<Self::Repr<T>>
         where
             Self: Copy,
@@ -220,30 +223,6 @@ mod sealed {
             Some(self.repr_from_fn(|_| slots.next().and_then(Option::take).expect("checked above")))
         }
     }
-
-    // Without `alloc`, the impls only seal: one per number type, with the
-    // bounds of the `Nat` impls. With `alloc` they are in `array` (static
-    // numbers) and `poly` (labeled numbers), with the storage.
-    #[cfg(not(feature = "alloc"))]
-    impl Backing for crate::digits::Z {}
-    #[cfg(not(feature = "alloc"))]
-    impl<N: crate::nat::Static> Backing for crate::digits::D0<N> {}
-    #[cfg(not(feature = "alloc"))]
-    impl<N: crate::nat::Static> Backing for crate::digits::D1<N> {}
-    #[cfg(not(feature = "alloc"))]
-    impl<N: crate::nat::Static> Backing for crate::digits::D2<N> {}
-    #[cfg(not(feature = "alloc"))]
-    impl<N: crate::nat::Static> Backing for crate::digits::D3<N> {}
-    #[cfg(not(feature = "alloc"))]
-    impl<N: crate::nat::Static> Backing for crate::digits::D4<N> {}
-    #[cfg(not(feature = "alloc"))]
-    impl<N: crate::nat::Static> Backing for crate::digits::D5<N> {}
-    #[cfg(not(feature = "alloc"))]
-    impl<N: crate::nat::Static> Backing for crate::digits::D6<N> {}
-    #[cfg(not(feature = "alloc"))]
-    impl<N: crate::nat::Static> Backing for crate::digits::D7<N> {}
-    #[cfg(not(feature = "alloc"))]
-    impl<Cx, T: crate::algebra::form::Form> Backing for crate::poly::Poly<Cx, T> {}
 
     /// The seal of `proof::Side` and `scope::SideSubst`: every number,
     /// `usize` and `Inf`. A bound `N: Nat` gives it, with or without

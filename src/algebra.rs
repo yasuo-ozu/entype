@@ -297,8 +297,7 @@
 //! has the type of the number from the smaller key's context: `(n + k) - k`
 //! is `n`.
 //!
-#![cfg_attr(feature = "alloc", doc = "[array-type]: crate::array::Array")]
-#![cfg_attr(not(feature = "alloc"), doc = "[array-type]: crate::array")]
+#![doc = "[array-type]: crate::array::Array"]
 #![cfg_attr(feature = "macros", doc = "[entype-attr]: macro@crate::entype")]
 #![cfg_attr(not(feature = "macros"), doc = "[entype-attr]: crate#features")]
 #![cfg_attr(feature = "macros", doc = "[static-macro]: macro@crate::nat::Static")]

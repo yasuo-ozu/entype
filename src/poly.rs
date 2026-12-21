@@ -404,6 +404,41 @@ where
 // The array representation
 // ---------------------------------------------------------------------------
 
+/// Fails when the code is built, if it builds an array of a labeled length
+/// without `alloc`.
+#[cfg(not(feature = "alloc"))]
+struct NeedsAlloc<T>(core::marker::PhantomData<T>);
+
+#[cfg(not(feature = "alloc"))]
+impl<T> NeedsAlloc<T> {
+    const ERROR: () = panic!("an `Array` of a labeled length needs the `alloc` feature");
+}
+
+/// Without `alloc`, a labeled number has storage that cannot be built.
+#[cfg(not(feature = "alloc"))]
+impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
+    type Repr<T> = crate::array::Unallocated<T>;
+
+    fn repr_from_fn<T>(self, _: impl FnMut(usize) -> T) -> Self::Repr<T> {
+        #[allow(clippy::let_unit_value)]
+        let () = NeedsAlloc::<T>::ERROR;
+        unreachable!("`NeedsAlloc::ERROR` fails when the code is built")
+    }
+
+    #[allow(unsafe_code)]
+    unsafe fn repr_dim<T>(storage: &Self::Repr<T>) -> Self {
+        storage.absurd()
+    }
+
+    fn repr_as_slice<T>(storage: &Self::Repr<T>) -> &[T] {
+        storage.absurd()
+    }
+
+    fn repr_as_mut_slice<T>(storage: &mut Self::Repr<T>) -> &mut [T] {
+        storage.absurd()
+    }
+}
+
 #[cfg(feature = "alloc")]
 impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
     type Repr<T> = Box<[T]>;
@@ -428,5 +463,15 @@ impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
 
     fn repr_as_mut_slice<T>(storage: &mut Box<[T]>) -> &mut [T] {
         storage
+    }
+
+    #[allow(unsafe_code)]
+    unsafe fn repr_free_cells<T>(storage: &mut core::mem::ManuallyDrop<Box<[T]>>) {
+        // SAFETY: the caller does not use `storage` after this. Only the box
+        // is read, not its elements.
+        let cells: *mut [T] = Box::into_raw(unsafe { core::mem::ManuallyDrop::take(storage) });
+        // SAFETY: `ManuallyDrop<T>` has the layout of `T`, so this box frees
+        // the same allocation, and it drops no element.
+        drop(unsafe { Box::from_raw(cells as *mut [core::mem::ManuallyDrop<T>]) });
     }
 }

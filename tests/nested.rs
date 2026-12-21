@@ -427,7 +427,7 @@ mod user_types {
             update(&mut g, &head);
             update_generic(&mut g, k, &head);
         }
-        assert_eq!(g.weight[..], [4, 8, 12]);
+        assert_eq!(*g.weight, [4, 8, 12]);
     }
 
     #[test]
@@ -440,7 +440,7 @@ mod user_types {
             buf.split_at(n).0
         };
         same_type(head.dim(), n);
-        assert_eq!(head[..], [0, 1]);
+        assert_eq!(*head, [0, 1]);
     }
 
     #[test]
@@ -454,7 +454,7 @@ mod user_types {
             // With `k` replaced by `n`, the length `n + k` is `2 * n`, lower.
             let b = if_equal(n, k, |rw| rw.array(a)).unwrap();
             same_type(b.dim(), n.nat_add(n));
-            assert_eq!(b[..], [0, 1, 2, 3]);
+            assert_eq!(*b, [0, 1, 2, 3]);
         }
     }
 }

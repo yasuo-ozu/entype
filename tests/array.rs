@@ -41,7 +41,7 @@ fn chaining_adds_the_lengths_in_the_type() {
         .into_fixed_iter()
         .zip_exact(other.into_fixed_iter())
         .collect();
-    assert_eq!(pairs[4], (102, 4));
+    assert_eq!((*pairs)[4], (102, 4));
 }
 
 #[test]
@@ -88,31 +88,20 @@ fn a_mutable_borrow_iterates_and_mutates() {
 
 #[test]
 #[entype]
-fn an_array_of_runtime_length_indexes_like_a_slice() {
+fn plain_indices_go_through_the_slice_on_purpose() {
     let rows = entype!(5);
     let mut v: Array<_, i32> = range(Z, rows).map(|i| (i as i32) * 10).collect();
 
-    // A single element, and a range — the whole `SliceIndex` family.
-    assert_eq!(v[0], 0);
-    assert_eq!(v[4], 40);
-    assert_eq!(&v[1..3], &[10, 20]);
-    assert_eq!(&v[..2], &[0, 10]);
-    assert_eq!(&v[3..], &[30, 40]);
-    assert_eq!(&v[..], &[0, 10, 20, 30, 40]);
+    // `v[..]` is the slice: a `usize` or a range indexes it, checked as for a
+    // slice.
+    assert_eq!((*v)[0], 0);
+    assert_eq!((*v)[4], 40);
+    assert_eq!(&(*v)[1..3], &[10, 20]);
+    assert_eq!(&*v, &[0, 10, 20, 30, 40]);
 
-    v[1] = 99;
-    assert_eq!(v[1], 99);
-    v[2..4].sort_unstable();
-    assert_eq!(&v[..], &[0, 99, 20, 30, 40]);
-}
-
-#[test]
-#[should_panic(expected = "index out of bounds")]
-#[entype]
-fn indexing_past_the_end_panics_like_a_slice() {
-    let rows = entype!(2);
-    let v: Array<_, i32> = range(Z, rows).map(|i| i as i32).collect();
-    let _ = v[5];
+    (*v)[1] = 99;
+    (*v)[2..4].sort_unstable();
+    assert_eq!(&*v, &[0, 99, 20, 30, 40]);
 }
 
 #[test]
@@ -142,18 +131,18 @@ fn slice_is_the_storage<D: entype::nat::Nat>(a: &mut Array<D, u32>) {
     assert_eq!((**a).len(), n);
     for i in 0..n {
         assert!(
-            core::ptr::eq(&a[i], a.get(i).unwrap()),
+            core::ptr::eq(&(**a)[i], (**a).get(i).unwrap()),
             "element {i} of {n}"
         );
-        assert_eq!(a[i], i as u32);
+        assert_eq!((**a)[i], i as u32);
     }
     // Writes through the slice are writes to the storage.
     for x in a.iter_mut() {
         *x += 1000;
     }
-    a[..].reverse();
+    a.reverse();
     for i in 0..n {
-        assert_eq!(*a.get(i).unwrap(), (n - 1 - i) as u32 + 1000);
+        assert_eq!(*(**a).get(i).unwrap(), (n - 1 - i) as u32 + 1000);
     }
 }
 
@@ -198,13 +187,13 @@ fn an_array_works_where_a_slice_does() {
         .collect();
     assert_eq!(total(&a), 14);
     assert!(a.contains(&4));
-    assert_eq!(&a[1..3], [1, 4]);
+    assert_eq!(&(*a)[1..3], [1, 4]);
     a.sort();
     assert_eq!(*a, [1, 1, 3, 4, 5]);
-    a[0] = 9;
+    a[U0] = 9;
     // `first` is the array's own, proven by `U5`: no `Option`.
     assert_eq!(*a.first(), 9);
-    assert_eq!(a[..].first(), Some(&9));
+    assert_eq!((*a).first(), Some(&9));
     assert_eq!(*a.last(), 5);
 
     // Elements of zero size.
@@ -218,7 +207,8 @@ fn an_array_works_where_a_slice_does() {
 fn a_boxed_array_matches_a_collected_one() {
     macro_rules! each {
         ($($n:ty),*) => {$(
-            let boxed = Array::from_fn_with_boxed(<$n>::default(), |i| i as u32 * 3);
+            let boxed: Box<Array<$n, u32>> =
+                range(Z, <$n>::default()).map(|i| i as u32 * 3).collect();
             let collected: Array<$n, u32> =
                 range(Z, <$n>::default()).map(|i| i as u32 * 3).collect();
             assert_eq!(*boxed, collected);
@@ -231,11 +221,11 @@ fn a_boxed_array_matches_a_collected_one() {
     {
         let n = entype!(5);
         let m = entype!(3);
-        let one = Array::from_fn_with_boxed(n, |i| i * 2);
-        assert_eq!(one[..], [0, 2, 4, 6, 8]);
-        let sum = Array::from_fn_with_boxed(n.nat_add(m), |i| i);
+        let one: Box<Array<_, usize>> = range(Z, n).map(|i| i * 2).collect();
+        assert_eq!(**one, [0, 2, 4, 6, 8]);
+        let sum: Box<Array<_, usize>> = range(Z, n.nat_add(m)).map(|i| i).collect();
         assert_eq!(sum.len(), 8);
-        assert_eq!(sum[7], 7);
+        assert_eq!((**sum)[7], 7);
     };
 }
 
@@ -253,11 +243,13 @@ fn a_panic_while_boxing_drops_what_was_built() {
     }
 
     let drops = Rc::new(Cell::new(0));
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        Array::from_fn_with_boxed(<U9>::default(), |i| {
-            assert!(i < 5, "the sixth element fails");
-            Counted(drops.clone())
-        })
+    let result = catch_unwind(AssertUnwindSafe(|| -> Box<Array<U9, Counted>> {
+        range(Z, <U9>::default())
+            .map(|i| {
+                assert!(i < 5, "the sixth element fails");
+                Counted(drops.clone())
+            })
+            .collect()
     }));
     assert!(result.is_err());
     // The five built before the panic are dropped, once each.
@@ -265,9 +257,10 @@ fn a_panic_while_boxing_drops_what_was_built() {
 
     // A finished array drops each element once.
     drops.set(0);
-    drop(Array::from_fn_with_boxed(<U9>::default(), |_| {
-        Counted(drops.clone())
-    }));
+    let finished: Box<Array<U9, Counted>> = range(Z, <U9>::default())
+        .map(|_| Counted(drops.clone()))
+        .collect();
+    drop(finished);
     assert_eq!(drops.get(), 9);
 }
 
@@ -279,7 +272,7 @@ fn a_boxed_static_array_can_outgrow_the_stack() {
     let sum = std::thread::Builder::new()
         .stack_size(1 << 20)
         .spawn(|| {
-            let a = Array::from_fn_with_boxed(N::default(), |i| i as u64);
+            let a: Box<Array<N, u64>> = range(Z, N::default()).map(|i| i as u64).collect();
             a.iter().sum::<u64>()
         })
         .unwrap()
@@ -306,11 +299,136 @@ fn an_array_keeps_its_length_once() {
         same_type(n2, n);
         assert_eq!(n2.value(), 5);
         // A `Poly` length reads back too, through every way of building.
-        let b = Array::from_fn_with_boxed(n.nat_add(m), |i| i);
+        let b: Box<Array<_, usize>> = range(Z, n.nat_add(m)).map(|i| i).collect();
         assert_eq!(b.dim().value(), 8);
         let c = a.append(*b);
         assert_eq!(c.dim().value(), 13);
         let (rest, last) = c.push(99).pop();
         assert_eq!((rest.dim().value(), last), (13, 99));
     };
+}
+
+#[test]
+#[entype]
+fn views_borrow_the_elements_with_the_length_in_their_type() {
+    let mut a: Array<U5, usize> = range(Z, U5).collect();
+    {
+        let mut r = a.get_mut(..);
+        same_type(r.dim(), U5::default());
+        r[U0] = 10;
+        // `split_at` gives two mutable views that do not overlap.
+        let (mut head, mut tail) = r.reborrow().split_at(U2);
+        head[U1] += 100;
+        tail[U2] += 1000;
+        same_type((head.dim(), tail.dim()), (U2::default(), U3::default()));
+        // `get` takes a part, with its length by type.
+        let mut middle = r.get_mut(span(U1, U4));
+        same_type(middle.dim(), U3::default());
+        middle[U0] += 1;
+        *r.get_mut(..=U0).get_mut(U0) += 1;
+        // By value, it iterates for the whole borrow.
+        for x in r.into_fixed_iter().into_iter() {
+            *x += 1;
+        }
+    }
+    assert_eq!(*a, [12, 103, 3, 4, 1005]);
+
+    // A shared view is `Copy`, and its parts are too.
+    let r = a.get(..);
+    let (front, back) = (r.get(..U2), r.get(U2..));
+    same_type((front.dim(), back.dim()), (U2::default(), U3::default()));
+    assert_eq!((front[U1], back[U0], *r.get(U4)), (103, 3, 1005));
+    // A view iterates as a slice does, by value or through a reference.
+    let mut by_ref = 0;
+    for x in &r {
+        by_ref += x;
+    }
+    assert_eq!(by_ref, r.into_iter().sum::<usize>());
+    // `first` and `last` need no check: the types prove the view is not
+    // empty.
+    assert_eq!((*r.first(), *r.last(), *back.first()), (12, 1005, 3));
+
+    let mut c: Array<U3, i32> = [1, 2, 3].into();
+    {
+        let mut m = c.get_mut(..);
+        *m.first_mut() += 10;
+        *m.last_mut() += 30;
+        assert_eq!((*m.first(), *m.last()), (11, 33));
+    }
+    assert_eq!(*c, [11, 2, 33]);
+
+    // A static length is not stored: a view is one pointer.
+    assert_eq!(
+        core::mem::size_of::<ArrayRef<'_, U5, u64>>(),
+        core::mem::size_of::<*const u64>()
+    );
+    assert_eq!(
+        core::mem::size_of::<ArrayMut<'_, U5, u64>>(),
+        core::mem::size_of::<*mut u64>()
+    );
+
+    // A labeled length splits as `Array::split_at` does.
+    let m = entype!(2);
+    let n = entype!(3);
+    let mut b: Array<_, i32> = range(Z, m + n).map(|i| i as i32).collect();
+    let (head, tail) = b.get(..).split_at(m);
+    same_type((head.dim(), tail.dim()), (m, n));
+    let doubled: Array<_, i32> = tail.fixed_iter().map(|x| x * 2).collect();
+    assert_eq!(*doubled, [4, 6, 8]);
+    same_type(b.get(m..).dim(), n);
+    for x in &mut b.get_mut(..) {
+        *x = -*x;
+    }
+    assert_eq!(*b, [0, -1, -2, -3, -4]);
+    assert_eq!(format!("{:?}", b.get(..)), "[0, -1, -2, -3, -4]");
+}
+
+/// Counts drops, to check what `IntoIter` drops.
+struct Drops<'a>(&'a core::cell::Cell<usize>);
+
+impl Drop for Drops<'_> {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+#[test]
+#[entype]
+#[allow(unsafe_code)]
+fn into_iter_drops_each_element_once() {
+    use entype::iter::DoubleEndedFixedIterator;
+
+    let dropped = core::cell::Cell::new(0);
+    // Static, then labeled: storage inline, then in a box.
+    let a: Array<U5, Drops<'_>> = range(Z, U5).map(|_| Drops(&dropped)).collect();
+    let mut it = a.into_fixed_iter();
+    // SAFETY: two calls from the front and one from the back, for a count of
+    // five, on an iterator not passed on.
+    unsafe {
+        drop(it.next_unchecked());
+        drop(it.next_back_unchecked());
+        drop(it.next_unchecked());
+    }
+    assert_eq!(dropped.get(), 3);
+    drop(it);
+    assert_eq!(dropped.get(), 5);
+
+    let n = entype!(4);
+    let b: Array<_, Drops<'_>> = range(Z, n).map(|_| Drops(&dropped)).collect();
+    let mut it = b.into_fixed_iter();
+    // SAFETY: one call, for a count of four.
+    unsafe { drop(it.next_back_unchecked()) };
+    drop(it);
+    assert_eq!(dropped.get(), 9);
+
+    // Moved all out through a `for` loop, nothing is dropped twice.
+    let c: Array<_, Drops<'_>> = range(Z, n).map(|_| Drops(&dropped)).collect();
+    for x in c.into_fixed_iter() {
+        drop(x);
+    }
+    assert_eq!(dropped.get(), 13);
+
+    // Zero-sized elements move out too.
+    let units: Array<U3, ()> = [(), (), ()].into();
+    assert_eq!(units.into_fixed_iter().into_iter().count(), 3);
 }

@@ -22,7 +22,7 @@ use entype::iter::{FixedIterator, IntoFixedIterator, indices, once, range, repea
 use entype::matrix::Matrix;
 use entype::nat::__private::Dynamic;
 use entype::nat::Nat;
-use entype::proof::InRange;
+use entype::proof::{InRange, UsizeBounds};
 use entype::scope::__private::Context;
 use entype::scope::__private::{After, Ctx, RootKey};
 use entype::scope::{Rewrite, if_equal};
@@ -487,8 +487,10 @@ fn the_functions_compute_what_they_claim() {
             assert_eq!((c.as_ptr(), &c[..]), (at, &[0, 1][..]));
             assert_eq!(cast_sum_array(rw, both)[..], [0, 1, 2, 3]);
             assert_eq!(cast_static_array(rw, fixed)[..], [0, 1, 2, 3, 4, 5, 6, 7]);
-            assert_eq!(*cast_matrix(rw, m).at(1, 1), 3);
-            assert_eq!(*cast_static_matrix(rw, fixed_m).at(1, 2), 5);
+            let m = cast_matrix(rw, m);
+            let one = 1.below(m.rows()).unwrap();
+            assert_eq!(*m.at(one, one), 3);
+            assert_eq!(*cast_static_matrix(rw, fixed_m).at(U1, U2), 5);
         })
         .unwrap();
     };

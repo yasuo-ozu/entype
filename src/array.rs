@@ -768,8 +768,9 @@ pub type Repr<D, T> = <D as crate::sealed::Backing>::Repr<T>;
 ///
 /// - Collect a [`FixedIterator`](crate::iter::FixedIterator). Its count is the
 ///   length.
-/// - Use [`try_from_iter_with`](Array::try_from_iter_with). It checks the
-///   length at run time.
+/// - In a function with `#[entype]`, `entype!(iter v)` turns `v`, an
+///   `IntoIterator` of exact size such as a `Vec`, into a `FixedIterator`.
+///   Its count is a new label: the length of `v`.
 ///
 /// With the `serde` feature, an array serializes as a plain sequence. It
 /// deserializes only with a static `D`, and it rejects a sequence of the wrong
@@ -837,12 +838,6 @@ impl<D: Nat, T> Array<D, T> {
         Array {
             storage: dim.repr_from_cells(self.storage),
         }
-    }
-
-    /// Collects `iter` into an array of length `dim`. Returns `None` unless
-    /// `iter` yields exactly `dim.value()` items.
-    pub fn try_from_iter_with(dim: D, iter: impl IntoIterator<Item = T>) -> Option<Self> {
-        dim.repr_try_from_iter(iter).map(|storage| Self { storage })
     }
 
     /// Iterates over the elements by reference, as a [`FixedIterator`] of
@@ -1504,28 +1499,6 @@ mod tests {
 
     fn sample<D: Static>() -> Array<D, i32> {
         Array::build(D::default(), |i| (i as i32) * 10)
-    }
-
-    // -----------------------------------------------------------------
-    // Construction
-    // -----------------------------------------------------------------
-
-    #[test]
-    fn try_from_iter_rejects_wrong_length() {
-        let three = U3::default();
-        assert!(Array::<U3, i32>::try_from_iter_with(three, vec![1, 2]).is_none());
-        assert!(Array::<U3, i32>::try_from_iter_with(three, vec![1, 2, 3, 4]).is_none());
-        let v = Array::<U3, i32>::try_from_iter_with(three, vec![1, 2, 3]).expect("length matches");
-        assert_eq!(v.iter().copied().collect::<Vec<_>>(), vec![1, 2, 3]);
-    }
-
-    #[cfg(feature = "alloc")]
-    #[test]
-    fn try_from_iter_with_dyn() {
-        let v = Array::<Dyn, i32>::try_from_iter_with(dynamic(3), vec![1, 2, 3])
-            .expect("length matches");
-        assert_eq!(v.len(), 3);
-        assert!(Array::<Dyn, i32>::try_from_iter_with(dynamic(3), vec![1, 2]).is_none());
     }
 
     // -----------------------------------------------------------------

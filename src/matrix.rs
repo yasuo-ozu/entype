@@ -23,7 +23,7 @@
 //! ```
 //! # #[cfg(feature = "alloc")] {
 //! use core::convert::Infallible;
-//! use entype::algebra::{U2, U3};
+//! use entype::algebra::{U1, U2, U3};
 //! use entype::array::LengthMismatch;
 //! use entype::matrix::Matrix;
 //! use entype::nat::Nat;
@@ -32,7 +32,7 @@
 //! let a = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| r * 3 + c);
 //! let b = Matrix::from_fn_with(U3::default(), U2::default(), |r, c| r * 2 + c);
 //! let p: Result<_, Infallible> = a.dot(&b);
-//! assert_eq!(*p.unwrap().at(1, 1), 40);
+//! assert_eq!(*p.unwrap().at(U1, U1), 40);
 //!
 //! // Labeled numbers: rows×cols · cols×rows is rows×rows, and it cannot fail.
 //! # #[cfg(feature = "macros")] {
@@ -58,9 +58,11 @@
 
 #![cfg(feature = "alloc")]
 
-use crate::algebra::{NatCmp, NatMul, Prod};
+use crate::algebra::{Min, NatCmp, NatMin, NatMul, Prod, U0};
 use crate::array::{Array, ZipOutcome};
-use crate::nat::Nat;
+use crate::iter::{Counted, Fixed, FixedIterator, FromFixedIterator, IntoFixedIterator};
+use crate::nat::{Nat, Static};
+use crate::proof::{Side, Within};
 use core::ops::{Add, Mul};
 
 /// The type that [`dot`](Matrix::dot) returns. Its error type depends on what
@@ -104,6 +106,97 @@ where
         Matrix { rows, cols, cells }
     }
 
+    /// Builds a matrix from the items of `items`, row by row. Its count must
+    /// be `rows * cols` by type.
+    ///
+    /// ```
+    /// # #[cfg(feature = "alloc")] {
+    /// use entype::algebra::{U0, U1, U2, U3, U6, Z};
+    /// use entype::iter::{FixedIterator, range};
+    /// use entype::matrix::Matrix;
+    ///
+    /// let m = Matrix::shape(U2::default(), U3::default(), range(Z, U6::default()));
+    /// assert_eq!(*m.at(U1, U0), 3);
+    /// # }
+    /// ```
+    pub fn shape<I>(rows: R, cols: C, items: I) -> Self
+    where
+        I: IntoFixedIterator<Item = T, COUNT = Prod<R, C>>,
+    {
+        let cells: Array<Prod<R, C>, T> = items.into_fixed_iter().collect();
+        debug_assert_eq!(cells.len(), rows.value() * cols.value());
+        Matrix { rows, cols, cells }
+    }
+
+    /// Builds a matrix of `T::default()`, which is zero for the number types.
+    pub fn zeros(rows: R, cols: C) -> Self
+    where
+        T: Default,
+    {
+        Matrix::from_fn_with(rows, cols, |_, _| T::default())
+    }
+
+    /// Builds a matrix of `T::from(true)`, which is one for the number types.
+    pub fn ones(rows: R, cols: C) -> Self
+    where
+        T: From<bool>,
+    {
+        Matrix::from_fn_with(rows, cols, |_, _| T::from(true))
+    }
+
+    /// Builds a matrix with ones on the diagonal and zeros elsewhere: the
+    /// element at `(row, column)` is `T::from(row == column)`.
+    ///
+    /// ```
+    /// # #[cfg(feature = "alloc")] {
+    /// use entype::algebra::{U1, U2, U3};
+    /// use entype::matrix::Matrix;
+    ///
+    /// let i: Matrix<U2, U3, f64> = Matrix::eye(U2::default(), U3::default());
+    /// assert_eq!((*i.at(U1, U1), *i.at(U1, U2)), (1.0, 0.0));
+    /// # }
+    /// ```
+    pub fn eye(rows: R, cols: C) -> Self
+    where
+        T: From<bool>,
+    {
+        Matrix::from_fn_with(rows, cols, |r, c| T::from(r == c))
+    }
+
+    /// Builds a matrix with the items of `diag` on the diagonal and
+    /// `T::default()` elsewhere. The count of `diag` must be the smaller of
+    /// `rows` and `cols` by type, so this compiles only where the types show
+    /// which is smaller. See [`NatMin`].
+    ///
+    /// ```
+    /// # #[cfg(feature = "alloc")] {
+    /// use entype::algebra::{U1, U2, U3};
+    /// use entype::array::Array;
+    /// use entype::matrix::Matrix;
+    ///
+    /// let d: Array<U2, i32> = [5, 7].into();
+    /// let m = Matrix::from_diag(U2::default(), U3::default(), d);
+    /// assert_eq!((*m.at(U1, U1), *m.at(U1, U2)), (7, 0));
+    /// # }
+    /// ```
+    pub fn from_diag<I>(rows: R, cols: C, diag: I) -> Self
+    where
+        R: NatMin<C>,
+        I: IntoFixedIterator<Item = T, COUNT = Min<R, C>>,
+        T: Default,
+    {
+        let mut diag = Counted::new(diag.into_fixed_iter());
+        // Row by row, the cells `(k, k)` come in order of `k`, and there are
+        // as many as the smaller count: the count of `diag`.
+        Matrix::from_fn_with(rows, cols, |r, c| {
+            if r == c {
+                diag.next().expect("one item per diagonal cell")
+            } else {
+                T::default()
+            }
+        })
+    }
+
     /// Moves the cells into a matrix whose dimensions have the types `R2` and
     /// `C2`.
     ///
@@ -141,20 +234,127 @@ where
         self.cols
     }
 
-    /// Returns the element at `(row, column)`, or `None` if either index is
-    /// out of range.
-    pub fn get(&self, row: usize, column: usize) -> Option<&T> {
-        (row < self.rows.value() && column < self.cols.value())
-            .then(|| &self.cells[row * self.cols.value() + column])
+    /// Returns the element at `(row, column)`. Each index is evidence that it
+    /// is below its count, as for indexing an [`Array`]: a number whose type
+    /// is smaller, or a proof [`InRange`](crate::proof::InRange). There is no
+    /// bounds check.
+    #[allow(unsafe_code)]
+    pub fn at<P, Q>(&self, row: P, column: Q) -> &T
+    where
+        P: Within<U0, R>,
+        Q: Within<U0, C>,
+    {
+        let k = self.offset(row, column);
+        // SAFETY: `offset` is below the number of cells.
+        unsafe { (*self.cells).get_unchecked(k) }
     }
 
-    /// Returns the element at `(row, column)`.
+    /// Returns the element at `(row, column)` mutably. See [`at`](Self::at).
+    #[allow(unsafe_code)]
+    pub fn at_mut<P, Q>(&mut self, row: P, column: Q) -> &mut T
+    where
+        P: Within<U0, R>,
+        Q: Within<U0, C>,
+    {
+        let k = self.offset(row, column);
+        // SAFETY: `offset` is below the number of cells.
+        unsafe { (*self.cells).get_unchecked_mut(k) }
+    }
+
+    /// The position of `(row, column)` in the cells. It is below their
+    /// number: `Within` is sealed, so as for indexing an `Array`, `row` is
+    /// below the row count and `column` below the column count. Then
+    /// `row * cols + column` is at most `(rows - 1) * cols + cols - 1`, which
+    /// is below `rows * cols`.
+    fn offset<P: Within<U0, R>, Q: Within<U0, C>>(&self, row: P, column: Q) -> usize {
+        let (row, column) = (row.n().to_usize(), column.n().to_usize());
+        debug_assert!(row < self.rows.value() && column < self.cols.value());
+        row * self.cols.value() + column
+    }
+
+    /// The element at `(row, column)`, for this module's loops over plain
+    /// indices. Checked at run time, as for a slice.
+    fn cell(&self, row: usize, column: usize) -> &T {
+        &self.cells[row * self.cols.value() + column]
+    }
+
+    /// Calls `f` on each element, row by row, and returns a matrix of the
+    /// same shape.
+    pub fn map<T2>(self, f: impl FnMut(T) -> T2) -> Matrix<R, C, T2> {
+        let Matrix { rows, cols, cells } = self;
+        let cells = cells.into_fixed_iter().map(f).collect();
+        Matrix { rows, cols, cells }
+    }
+
+    /// Returns a matrix of the same cells, row by row, with `rows` rows and
+    /// `cols` columns. `rows * cols` must be the same number by type.
     ///
-    /// # Panics
+    /// ```
+    /// # #[cfg(feature = "alloc")] {
+    /// use entype::algebra::{U0, U1, U2, U3};
+    /// use entype::matrix::Matrix;
     ///
-    /// If either index is out of range.
-    pub fn at(&self, row: usize, column: usize) -> &T {
-        self.get(row, column).expect("index in range")
+    /// let m: Matrix<U2, U3, i32> = Matrix::new([[1, 2, 3], [4, 5, 6]]);
+    /// let t = m.reshape(U3::default(), U2::default());
+    /// assert_eq!((*t.at(U1, U0), *t.at(U2, U1)), (3, 6));
+    /// # }
+    /// ```
+    pub fn reshape<R2, C2>(self, rows: R2, cols: C2) -> Matrix<R2, C2, T>
+    where
+        R2: NatMul<C2> + Mul<C2, Output = Prod<R, C>>,
+        C2: Nat,
+    {
+        Matrix {
+            rows,
+            cols,
+            cells: self.cells,
+        }
+    }
+}
+
+impl<R, C, T> Matrix<R, C, T>
+where
+    R: Static + NatMul<C>,
+    C: Static,
+{
+    /// Builds a matrix from a Rust array of rows. Its lengths must be `R` and
+    /// `C`.
+    ///
+    /// The types do not follow from the array, so give them, as in
+    /// `Matrix<U2, U3, i32>`.
+    ///
+    /// ```
+    /// # #[cfg(feature = "alloc")] {
+    /// use entype::algebra::{U0, U1, U2, U3};
+    /// use entype::matrix::Matrix;
+    ///
+    /// let m: Matrix<U2, U3, i32> = Matrix::new([[1, 2, 3], [4, 5, 6]]);
+    /// assert_eq!(*m.at(U1, U0), 4);
+    /// # }
+    /// ```
+    ///
+    /// ```compile_fail,E0080
+    /// use entype::algebra::{U2, U3};
+    /// use entype::matrix::Matrix;
+    ///
+    /// let m: Matrix<U2, U3, i32> = Matrix::new([[1, 2], [3, 4]]); // 2 is not 3
+    /// ```
+    ///
+    /// The check runs when the code is built, like every `const` check on a
+    /// generic parameter. So `cargo build` reports the error, but `cargo check`
+    /// does not.
+    pub fn new<const RN: usize, const CN: usize>(rows: [[T; CN]; RN]) -> Self {
+        const {
+            assert!(
+                R::USIZE == RN && C::USIZE == CN,
+                "the Rust array's lengths are not the `Matrix`'s"
+            );
+        }
+        let mut items = rows.into_iter().flatten();
+        // `RN * CN` items, checked above, so `next` never gives `None`.
+        Matrix::from_fn_with(R::default(), C::default(), |_, _| {
+            items.next().expect("RN * CN items")
+        })
     }
 }
 
@@ -179,13 +379,13 @@ where
     /// ```
     /// # #[cfg(feature = "alloc")] {
     /// use core::convert::Infallible;
-    /// use entype::algebra::{U2, U3};
+    /// use entype::algebra::{U0, U2, U3};
     /// use entype::matrix::Matrix;
     ///
     /// let a = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| (r * 3 + c) as i32);
     /// let b = Matrix::from_fn_with(U3::default(), U2::default(), |r, c| (r * 2 + c) as i32);
     /// let p: Result<_, Infallible> = a.dot(&b);
-    /// assert_eq!(*p.unwrap().at(0, 0), 10);
+    /// assert_eq!(*p.unwrap().at(U0, U0), 10);
     /// # }
     /// ```
     pub fn dot<K, C2>(&self, other: &Matrix<K, C2, T>) -> DotResult<R, C, K, C2, T>
@@ -208,7 +408,7 @@ where
             other.cols,
             |row, column| {
                 (0..inner).fold(T::default(), |acc, k| {
-                    acc + self.at(row, k).clone() * other.at(k, column).clone()
+                    acc + self.cell(row, k).clone() * other.cell(k, column).clone()
                 })
             },
         ))
@@ -239,9 +439,101 @@ where
             self.rows * other.rows,
             self.cols * other.cols,
             |row, column| {
-                self.at(row / r2, column / c2).clone() * other.at(row % r2, column % c2).clone()
+                self.cell(row / r2, column / c2).clone() * other.cell(row % r2, column % c2).clone()
             },
         )
+    }
+}
+
+/// Indexes the matrix by `(row, column)`, as [`at`](Matrix::at) does: by
+/// evidence that each index is below its count, with no bounds check.
+impl<R, C, T, P, Q> core::ops::Index<(P, Q)> for Matrix<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+    P: Within<U0, R>,
+    Q: Within<U0, C>,
+{
+    type Output = T;
+
+    #[inline(always)]
+    fn index(&self, (row, column): (P, Q)) -> &T {
+        self.at(row, column)
+    }
+}
+
+impl<R, C, T, P, Q> core::ops::IndexMut<(P, Q)> for Matrix<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+    P: Within<U0, R>,
+    Q: Within<U0, C>,
+{
+    #[inline(always)]
+    fn index_mut(&mut self, (row, column): (P, Q)) -> &mut T {
+        self.at_mut(row, column)
+    }
+}
+
+/// Moves the elements out, row by row, as a [`FixedIterator`] of count
+/// `R * C`.
+impl<R, C, T> IntoFixedIterator for Matrix<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    type Item = T;
+    type COUNT = Prod<R, C>;
+    type IntoFixedIter = <Array<Prod<R, C>, T> as IntoFixedIterator>::IntoFixedIter;
+
+    #[inline(always)]
+    fn into_fixed_iter(self) -> Self::IntoFixedIter {
+        self.cells.into_fixed_iter()
+    }
+}
+
+/// Iterates over the elements by reference, row by row.
+impl<'a, R, C, T> IntoFixedIterator for &'a Matrix<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    type Item = &'a T;
+    type COUNT = Prod<R, C>;
+    type IntoFixedIter = Fixed<core::slice::Iter<'a, T>, Prod<R, C>>;
+
+    #[inline(always)]
+    fn into_fixed_iter(self) -> Self::IntoFixedIter {
+        self.cells.fixed_iter()
+    }
+}
+
+/// Iterates over the elements by mutable reference, row by row.
+impl<'a, R, C, T> IntoFixedIterator for &'a mut Matrix<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    type Item = &'a mut T;
+    type COUNT = Prod<R, C>;
+    type IntoFixedIter = Fixed<core::slice::IterMut<'a, T>, Prod<R, C>>;
+
+    #[inline(always)]
+    fn into_fixed_iter(self) -> Self::IntoFixedIter {
+        self.cells.fixed_iter_mut()
+    }
+}
+
+/// Collects `R * C` items, row by row, as [`Matrix::shape`] does. The
+/// dimensions must be static: a labeled one has no value to take from its
+/// type.
+impl<R, C, T> FromFixedIterator<T, Prod<R, C>> for Matrix<R, C, T>
+where
+    R: Static + NatMul<C>,
+    C: Static,
+{
+    fn from_fixed_iter<I: FixedIterator<Item = T, COUNT = Prod<R, C>>>(iter: I) -> Self {
+        Matrix::shape(R::default(), C::default(), iter)
     }
 }
 
@@ -267,13 +559,9 @@ where
     T: PartialEq,
 {
     fn eq(&self, other: &Self) -> bool {
-        // The shape has to be compared, not just the cells: for a labeled
-        // dimension it is not in the type, so a 2x3 and a 3x2 are one
-        // type with the same six cells. Comparing cells alone would make `Eq`
-        // not an equivalence on exactly the shapes this module exists for.
-        self.rows.value() == other.rows.value()
-            && self.cols.value() == other.cols.value()
-            && self.cells[..] == other.cells[..]
+        // One type holds one value, so the shapes are equal: only the cells
+        // are compared.
+        self.cells[..] == other.cells[..]
     }
 }
 

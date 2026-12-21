@@ -20,9 +20,9 @@ fn same_type<T>(_: T, _: T) {}
 #[test]
 #[entype]
 fn the_callback_runs_only_when_the_values_agree() {
-    let a = entype!(5);
-    let b = entype!(5);
-    let c = entype!(2);
+    let a = entype!({ 5 });
+    let b = entype!({ 5 });
+    let c = entype!({ 2 });
     assert_eq!(if_equal(a, b, |rw| rw.number(b).value()), Some(5));
     assert_eq!(if_equal(c, b, |_| ()), None);
     assert_eq!(
@@ -45,9 +45,9 @@ fn the_callback_runs_only_when_the_values_agree() {
 #[test]
 #[entype]
 fn a_rewrite_replaces_the_label_in_every_term() {
-    let a = entype!(4);
-    let b = entype!(4);
-    let c = entype!(3);
+    let a = entype!({ 4 });
+    let b = entype!({ 4 });
+    let c = entype!({ 3 });
     if_equal(a, b, |rw| {
         // The label itself, and numbers without it.
         same_type(rw.number(b), a);
@@ -72,9 +72,9 @@ fn a_rewrite_replaces_the_label_in_every_term() {
 #[test]
 #[entype]
 fn the_replacement_can_be_static_or_a_sum() {
-    let a = entype!(2);
-    let b = entype!(5);
-    let c = entype!(3);
+    let a = entype!({ 2 });
+    let b = entype!({ 5 });
+    let c = entype!({ 3 });
     // `b` is 5: it becomes a static number, and folds into the constant.
     if_equal(U5::default(), b, |rw| {
         same_type(rw.number(b), U5::default());
@@ -95,9 +95,9 @@ fn the_replacement_can_be_static_or_a_sum() {
 #[test]
 #[entype]
 fn the_lowest_label_can_be_replaced_by_a_higher_one() {
-    let a = entype!(3);
-    let b = entype!(7);
-    let c = entype!(3);
+    let a = entype!({ 3 });
+    let b = entype!({ 7 });
+    let c = entype!({ 3 });
     if_equal(c, a, |rw| {
         same_type(rw.number(a), c);
         same_type(rw.number(a.nat_add(b).nat_add(c)), b.nat_add(c).nat_add(c));
@@ -108,8 +108,8 @@ fn the_lowest_label_can_be_replaced_by_a_higher_one() {
 #[test]
 #[entype]
 fn a_fixed_iterator_takes_the_rewritten_count() {
-    let a = entype!(4);
-    let b = entype!(4);
+    let a = entype!({ 4 });
+    let b = entype!({ 4 });
     let sum = if_equal(a, b, |rw| {
         // Counts `b` and `a`: one type after the rewrite.
         let xs = rw.fixed_iter(range(Z, b));
@@ -143,8 +143,8 @@ mod with_alloc {
     #[test]
     #[entype]
     fn an_array_takes_the_rewritten_length() {
-        let a = entype!(3);
-        let b = entype!(3);
+        let a = entype!({ 3 });
+        let b = entype!({ 3 });
         // Lengths `a + b` and `2 * a`.
         let x: Array<_, _> = range(Z, a.nat_add(b)).map(|i| i as u32).collect();
         let y: Array<_, _> = range(Z, U2::default().nat_mul(a))
@@ -167,7 +167,7 @@ mod with_alloc {
     #[test]
     #[entype]
     fn an_array_whose_length_becomes_static_moves_inline() {
-        let b = entype!(4);
+        let b = entype!({ 4 });
         let v = range(Z, b).map(|i| i as u64).collect();
         let w: Array<U4, u64> = if_equal(U4::default(), b, |rw| rw.array(v)).unwrap();
         assert_eq!(*w, [0, 1, 2, 3]);
@@ -185,8 +185,8 @@ mod with_alloc {
         }
         let drops = Rc::new(Cell::new(0));
         {
-            let a = entype!(5);
-            let b = entype!(5);
+            let a = entype!({ 5 });
+            let b = entype!({ 5 });
             // Into a static length.
             let v = range(Z, b).map(|_| Counted(drops.clone())).collect();
             drop(if_equal(U5::default(), b, |rw| rw.array(v)));
@@ -211,8 +211,8 @@ mod with_alloc {
         }
         let drops = Rc::new(Cell::new(0));
         {
-            let a = entype!(2);
-            let b = entype!(2);
+            let a = entype!({ 2 });
+            let b = entype!({ 2 });
             let v: Array<U3, Counted> = range(Z, U3::default())
                 .map(|_| Counted(drops.clone()))
                 .collect();
@@ -230,8 +230,8 @@ mod with_alloc {
     fn a_matrix_becomes_square() {
         use entype::proof::UsizeBounds;
 
-        let r = entype!(3);
-        let c = entype!(3);
+        let r = entype!({ 3 });
+        let c = entype!({ 3 });
         let m = Matrix::from_fn_with(r, c, |i, j| i * 3 + j);
         // With `c` replaced by `r`, the matrix is `r` by `r`, so it
         // multiplies with itself and the product cannot fail.

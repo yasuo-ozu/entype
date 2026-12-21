@@ -5,9 +5,10 @@
 //! Put [`#[entype]`][entype-attr] on a function. Then `entype!` makes labels in
 //! its body:
 //!
-//! - `let n = entype!(v);` labels `v`, a `usize`.
-//! - `let it = entype!(iter v);` labels the length of the iterator `v`, and
-//!   makes `it` a [`FixedIterator`] of that length.
+//! - `let n = entype!(v);` labels `v`, a `usize`. If `v` is an iterator of
+//!   exact size, it labels its length instead, and makes `n` a
+//!   [`FixedIterator`] of that length. `v` can be any expression.
+//! - `entype!(3)`, an integer literal, is the static number `U3`, not a label.
 //!
 //! Each `entype!` makes a new label. You never write the type of a label.
 //!
@@ -34,8 +35,9 @@
 //! # }
 //! ```
 //!
-//! `entype!(iter v)` takes the length from [`ExactSizeIterator::len`]. If an
-//! iterator has no exact size, collect it into a `Vec` first.
+//! `entype!(v)` takes the length of an iterator from
+//! [`ExactSizeIterator::len`]. If an iterator has no exact size, collect it
+//! into a `Vec` first. `entype!(iter v)` asks for the iterator form.
 //!
 //! ```
 //! # #[cfg(all(feature = "alloc", feature = "macros"))] {
@@ -46,7 +48,7 @@
 //!
 //! #[entype]
 //! fn weighted(words: Vec<&str>) -> usize {
-//!     let words = entype!(iter words);
+//!     let words = entype!(words);
 //!     let n = words.count(); // a label of its own
 //!     let weights: Array<_, _> = range(Z, n).map(|i| i + 1).collect();
 //!     // Both have length `n`, so the zip needs no check.
@@ -338,8 +340,11 @@ type LabelForm<S> = CCons<Z, CCons<S, CNil>>;
 /// so the code around them cannot name them either.
 ///
 /// Each label of a block takes the binder the label before left.
-/// `let n = entype!(v);` binds with `bind`, and `entype!(iter v)` with
-/// `bind_iter`. A statement with `entype!` calls inside its value first takes
+/// `let n = entype!(v);` binds with `bind` for a `usize` and with
+/// `bind_iter` for an iterator, as the type of `v` picks (see
+/// [`Kind`](__private::Kind)); `entype!(iter v)` binds with `bind_iter`.
+/// `entype!(3)` is written as the static number first, and binds nothing. A
+/// statement with `entype!` calls inside its value first takes
 /// a [`Slot`](__private::Slot) for each call, in the order written, in
 /// statements of their own; each `entype!(v)` then becomes `slot1.bind(v)`,
 /// with the number of its slot, where it is written, so the code around it
@@ -566,6 +571,81 @@ pub mod __private {
         pub(super) label: PhantomData<fn() -> (Cx, S)>,
     }
 
+    /// The type of `v` in `entype!(v)`, which picks how `v` binds: as a
+    /// `usize`, as an iterator of exact size, or as neither, an error. The
+    /// method lookup of `(&&&kind_of(&v)).entype_kind()` tries
+    /// `&&&Kind<V>`, then `&&Kind<V>`, then `&Kind<V>`, so the first of
+    /// [`AsNumber`], [`AsIter`] and [`AsOther`] that applies picks it.
+    pub struct Kind<V>(PhantomData<fn() -> V>);
+
+    /// The [`Kind`] of the type of `value`.
+    pub fn kind_of<V>(_value: &V) -> Kind<V> {
+        Kind(PhantomData)
+    }
+
+    /// `entype!(v)` with `v` a `usize`: a label of that value.
+    pub struct Number;
+
+    /// `entype!(v)` with `v` an iterator of exact size: the iterator, with its
+    /// length as a label.
+    pub struct Length;
+
+    /// `entype!(v)` with `v` neither: an error that says what `entype!` takes.
+    pub struct Neither;
+
+    /// Picks [`Number`] for a `usize`.
+    pub trait AsNumber {
+        /// How `v` binds.
+        fn entype_kind(&self) -> Number;
+    }
+
+    impl AsNumber for &&Kind<usize> {
+        fn entype_kind(&self) -> Number {
+            Number
+        }
+    }
+
+    /// Picks [`Length`] for an iterator of exact size.
+    pub trait AsIter {
+        /// How `v` binds.
+        fn entype_kind(&self) -> Length;
+    }
+
+    impl<V> AsIter for &Kind<V>
+    where
+        V: IntoIterator,
+        V::IntoIter: ExactSizeIterator,
+    {
+        fn entype_kind(&self) -> Length {
+            Length
+        }
+    }
+
+    /// Picks [`Neither`] for any other type.
+    pub trait AsOther {
+        /// How `v` binds.
+        fn entype_kind(&self) -> Neither;
+    }
+
+    impl<V> AsOther for Kind<V> {
+        fn entype_kind(&self) -> Neither {
+            Neither
+        }
+    }
+
+    /// What `entype!(v)` takes. No type implements it: [`Neither`] asks for
+    /// it, so that the error says what to write.
+    #[diagnostic::on_unimplemented(
+        message = "`entype!` takes a `usize` or an iterator of exact size, not `{Self}`",
+        label = "neither a `usize` nor an iterator of exact size",
+        note = "an integer literal, as `entype!(3)`, gives a static number",
+        note = "an iterator without an exact size, such as one with `filter`, can be collected into a `Vec` first"
+    )]
+    pub trait EntypeValue {
+        /// Any value at all: there is no `Self` to call this on.
+        fn absurd<U>(self) -> U;
+    }
+
     /// The binder of a new context, with the key `K`.
     ///
     /// # Safety
@@ -604,8 +684,8 @@ pub mod __private {
 ///
 /// #[entype]
 /// fn zip_after_a_check() {
-///     let a = entype!(3);
-///     let b = entype!(3);
+///     let a = entype!({ 3 });
+///     let b = entype!({ 3 });
 ///     // The lengths `a + b` and `2 * a` have different types, so these do not zip.
 ///     let x: Array<_, _> = range(Z, a + b).map(|i| i).collect();
 ///     let y: Array<_, _> = range(Z, U2 * a).map(|i| i * 10).collect();
@@ -860,6 +940,79 @@ impl<Cx, S> Binder<Cx, S> {
     /// written.
     pub fn take(self) -> (Slot<Cx, S>, Binder<Cx, CCons<Z, S>>) {
         (Slot { label: PhantomData }, Binder { next: PhantomData })
+    }
+}
+
+impl __private::Number {
+    /// `binder.bind(value)`, for `entype!(v)` with `v` a `usize`.
+    #[allow(clippy::type_complexity)] // the pair `Binder::bind` returns
+    pub fn bind<Cx, S>(
+        self,
+        binder: Binder<Cx, S>,
+        value: usize,
+    ) -> (Poly<Cx, LabelForm<S>>, Binder<Cx, CCons<Z, S>>) {
+        binder.bind(value)
+    }
+
+    /// `slot.bind(value)`, for `entype!(v)` with `v` a `usize`.
+    pub fn bind_slot<Cx, S>(self, slot: Slot<Cx, S>, value: usize) -> Poly<Cx, LabelForm<S>> {
+        slot.bind(value)
+    }
+}
+
+impl __private::Length {
+    /// `binder.bind_iter(iter)`, for `entype!(v)` with `v` an iterator of
+    /// exact size.
+    #[allow(clippy::type_complexity)] // the pair `Binder::bind_iter` returns
+    pub fn bind<Cx, S, I, It>(
+        self,
+        binder: Binder<Cx, S>,
+        iter: I,
+    ) -> (
+        LabeledIter<It, Poly<Cx, LabelForm<S>>>,
+        Binder<Cx, CCons<Z, S>>,
+    )
+    where
+        I: IntoIterator<IntoIter = It>,
+        It: ExactSizeIterator,
+    {
+        binder.bind_iter(iter)
+    }
+
+    /// `slot.bind_iter(iter)`, for `entype!(v)` with `v` an iterator of exact
+    /// size.
+    pub fn bind_slot<Cx, S, I, It>(
+        self,
+        slot: Slot<Cx, S>,
+        iter: I,
+    ) -> LabeledIter<It, Poly<Cx, LabelForm<S>>>
+    where
+        I: IntoIterator<IntoIter = It>,
+        It: ExactSizeIterator,
+    {
+        slot.bind_iter(iter)
+    }
+}
+
+impl __private::Neither {
+    /// An error, for `entype!(v)` with `v` neither a `usize` nor an iterator
+    /// of exact size: it asks for [`EntypeValue`](__private::EntypeValue).
+    #[allow(clippy::type_complexity)] // the pair `Binder::bind` returns
+    pub fn bind<Cx, S, V: __private::EntypeValue>(
+        self,
+        _binder: Binder<Cx, S>,
+        value: V,
+    ) -> (Poly<Cx, LabelForm<S>>, Binder<Cx, CCons<Z, S>>) {
+        value.absurd()
+    }
+
+    /// As [`bind`](Self::bind), for a slot.
+    pub fn bind_slot<Cx, S, V: __private::EntypeValue>(
+        self,
+        _slot: Slot<Cx, S>,
+        value: V,
+    ) -> Poly<Cx, LabelForm<S>> {
+        value.absurd()
     }
 }
 

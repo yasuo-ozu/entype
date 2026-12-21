@@ -39,7 +39,7 @@ fn same_type<T>(_: T, _: T) {}
 #[test]
 #[entype]
 fn same_label_containers_zip_without_a_length_question() {
-    let rows = entype!(4);
+    let rows = entype!({ 4 });
 
     // Both vectors are built at the *same* value, and say so in the type.
     let names: Array<_, i32> = range(Z, rows).map(|i| i as i32).collect();
@@ -61,7 +61,7 @@ fn same_label_containers_zip_without_a_length_question() {
 #[test]
 #[entype]
 fn a_label_is_carried_through_the_type_not_the_value() {
-    let rows = entype!(5);
+    let rows = entype!({ 5 });
     // A label is a phantom: it changes the type and nothing about the value or
     // its number, so a labeled number costs exactly what a `usize` costs.
     assert_eq!(core::mem::size_of_val(&rows), core::mem::size_of::<usize>());
@@ -72,8 +72,8 @@ fn a_label_is_carried_through_the_type_not_the_value() {
 #[test]
 #[entype]
 fn entype_gives_each_number_its_own_label() {
-    let a = entype!(3);
-    let b = entype!(3);
+    let a = entype!({ 3 });
+    let b = entype!({ 3 });
     // Equal values, but two labels: two types, so the sum keeps both terms
     // and the comparison is left to run time.
     let _: Poly<_, _> = a.nat_add(b);
@@ -94,10 +94,10 @@ fn entype_gives_each_number_its_own_label() {
 #[test]
 #[entype]
 fn same_as_is_the_checked_way_into_a_label() {
-    let rows = entype!(5);
+    let rows = entype!({ 5 });
     {
-        let five = entype!(5);
-        let four = entype!(4);
+        let five = entype!({ 5 });
+        let four = entype!({ 4 });
 
         // Of the right length: adopt the name.
         let adopted = five.same_as(rows).expect("5 == 5");
@@ -113,7 +113,7 @@ fn same_as_is_the_checked_way_into_a_label() {
 #[test]
 #[entype]
 fn a_vector_reports_the_label_it_was_built_at() {
-    let cols = entype!(3);
+    let cols = entype!({ 3 });
     let v: Array<_, i32> = range(Z, cols).map(|i| i as i32).collect();
     assert_eq!(v.dim(), cols);
     same_type(v.dim(), cols);
@@ -126,8 +126,8 @@ fn a_vector_reports_the_label_it_was_built_at() {
 #[test]
 #[entype]
 fn a_sum_of_two_named_numbers_is_a_polynomial() {
-    let rows = entype!(3);
-    let cols = entype!(4);
+    let rows = entype!({ 3 });
+    let cols = entype!({ 4 });
     let sum = rows.nat_add(cols);
     assert_eq!(sum.value(), 7);
     // Not a single label any more: two labels survive, so it takes the normal
@@ -141,16 +141,16 @@ fn a_sum_of_two_named_numbers_is_a_polynomial() {
 fn commuted_operands_give_the_identical_type() {
     // This is the whole point of normalising. Under a syntactic label these
     // were different types bridged by a proof; here there is nothing to prove.
-    let rows = entype!(3);
-    let cols = entype!(4);
+    let rows = entype!({ 3 });
+    let cols = entype!({ 4 });
     same_type(rows.nat_add(cols), cols.nat_add(rows));
 }
 
 #[test]
 #[entype]
 fn associativity_and_constant_folding_are_definitional() {
-    let rows = entype!(3);
-    let cols = entype!(4);
+    let rows = entype!({ 3 });
+    let cols = entype!({ 4 });
     // `(rows + 3) + cols` and `3 + (cols + rows)` denote one number, so they
     // are one type — no lemma, no recast, no runtime comparison.
     let lhs = rows.nat_add(U3::default()).nat_add(cols);
@@ -163,7 +163,7 @@ fn associativity_and_constant_folding_are_definitional() {
 #[test]
 #[entype]
 fn a_static_operand_folds_into_the_constant() {
-    let rows = entype!(3);
+    let rows = entype!({ 3 });
     // Adding zero gets the original number back, rather than a one-term
     // polynomial that no longer unifies with it.
     same_type(rows.nat_add(U0::default()), rows);
@@ -174,7 +174,7 @@ fn a_static_operand_folds_into_the_constant() {
 #[test]
 #[entype]
 fn repeated_addition_and_scaling_agree() {
-    let rows = entype!(3);
+    let rows = entype!({ 3 });
     same_type(rows.nat_add(rows), U2::default().nat_mul(rows));
     assert_eq!(rows.nat_add(rows).value(), 6);
 }
@@ -182,8 +182,8 @@ fn repeated_addition_and_scaling_agree() {
 #[test]
 #[entype]
 fn a_product_of_two_named_numbers_keeps_both() {
-    let rows = entype!(3);
-    let cols = entype!(4);
+    let rows = entype!({ 3 });
+    let cols = entype!({ 4 });
     let area = rows.nat_mul(cols);
     assert_eq!(area.value(), 12);
     // Commutes definitionally, as a sum does.
@@ -196,8 +196,8 @@ fn a_product_of_two_named_numbers_keeps_both() {
 #[test]
 #[entype]
 fn a_polynomial_composes_with_further_arithmetic() {
-    let rows = entype!(3);
-    let cols = entype!(4);
+    let rows = entype!({ 3 });
+    let cols = entype!({ 4 });
     // 4*rows^2 + 2*rows, the shape a packed tableau's length takes.
     let twice = U2::default().nat_mul(rows);
     let tableau = twice.nat_mul(twice).nat_add(twice);
@@ -213,8 +213,8 @@ fn a_polynomial_composes_with_further_arithmetic() {
 #[test]
 #[entype]
 fn derived_numbers_keep_containers_together() {
-    let rows = entype!(2);
-    let cols = entype!(3);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
     let a: Array<_, i32> = range(Z, rows.nat_add(cols)).map(|i| i as i32).collect();
     let b: Array<_, i32> = range(Z, cols.nat_add(rows))
         .map(|i| (i as i32) * 10)
@@ -232,7 +232,7 @@ fn derived_numbers_keep_containers_together() {
 #[entype]
 fn zero_absorbs_a_named_number() {
     // `n * 0 == 0` for every `n`, so `x * 0` and `0` are one type.
-    let rows = entype!(5);
+    let rows = entype!({ 5 });
     let _: U0 = rows.nat_mul(U0::default());
     let _: U0 = U0::default().nat_mul(rows);
 }
@@ -240,8 +240,8 @@ fn zero_absorbs_a_named_number() {
 #[test]
 #[entype]
 fn a_difference_removes_terms_exactly() {
-    let rows = entype!(3);
-    let cols = entype!(4);
+    let rows = entype!({ 3 });
+    let cols = entype!({ 4 });
     // The right side is at most the left in every term, so the difference is
     // the remaining terms, in normal form.
     same_type(rows.nat_add(cols).nat_sub(rows), cols);
@@ -265,15 +265,15 @@ fn a_difference_removes_terms_exactly() {
 #[test]
 #[entype]
 fn a_named_number_equals_itself_by_type() {
-    let rows = entype!(3);
+    let rows = entype!({ 3 });
     same_type(rows.cmp(rows), Equal);
 }
 
 #[test]
 #[entype]
 fn an_extra_term_proves_only_a_half() {
-    let rows = entype!(3);
-    let cols = entype!(4);
+    let rows = entype!({ 3 });
+    let cols = entype!({ 4 });
     // `rows <= rows + cols`, because `cols` may be zero.
     let ord: AtMost = rows.cmp(rows.nat_add(cols));
     assert_eq!(ord.get(), core::cmp::Ordering::Less);
@@ -309,8 +309,8 @@ where
 #[test]
 #[entype]
 fn the_orderings_decide_between_derived_numbers() {
-    let r = entype!(3);
-    let c = entype!(4);
+    let r = entype!({ 3 });
+    let c = entype!({ 4 });
     let (one, three) = (U1::default(), U3::default());
 
     // Strict, because the excess is a constant.
@@ -327,8 +327,8 @@ fn the_orderings_decide_between_derived_numbers() {
 #[test]
 #[entype]
 fn min_and_max_pick_a_side_when_the_comparison_decides() {
-    let rows = entype!(3);
-    let cols = entype!(4);
+    let rows = entype!({ 3 });
+    let cols = entype!({ 4 });
 
     // `rows <= rows + cols` whatever `cols` is, so the smaller *is* `rows` —
     // by type, not by a runtime branch.
@@ -353,7 +353,7 @@ fn min_and_max_pick_a_side_when_the_comparison_decides() {
 #[entype]
 fn zero_is_at_most_every_number() {
     // `0 <= x` holds for every `x`, so min and max against zero are decided.
-    let rows = entype!(4);
+    let rows = entype!({ 4 });
     let _: U0 = U0::default().min(rows);
     let _: U0 = rows.min(U0::default());
     same_type(U0::default().max(rows), rows);
@@ -375,9 +375,9 @@ fn zero_is_at_most_every_number() {
 #[test]
 #[entype]
 fn static_numbers_combine_with_any_context() {
-    let rows = entype!(2);
+    let rows = entype!({ 2 });
     {
-        let width = entype!(5);
+        let width = entype!({ 5 });
         // A static number keeps the label and its context.
         same_type(rows.nat_add(U3::default()).nat_sub(U3::default()), rows);
         same_type(width.nat_mul(U2::default()), width.nat_add(width));
@@ -391,11 +391,11 @@ fn static_numbers_combine_with_any_context() {
 fn the_same_index_in_two_contexts_names_two_numbers() {
     // `rows` and `width` are the first label of their contexts, and hold
     // different values, which is allowed: each context numbers its own labels.
-    let rows = entype!(2);
-    let five = entype!(5);
+    let rows = entype!({ 2 });
+    let five = entype!({ 5 });
     {
-        let width = entype!(5);
-        let height = entype!(7);
+        let width = entype!({ 5 });
+        let height = entype!({ 7 });
         assert_eq!(rows.nat_mul(rows).value(), 4);
         assert_eq!(width.nat_mul(height).value(), 35);
         // A checked relabel still moves a number between contexts.
@@ -407,9 +407,9 @@ fn the_same_index_in_two_contexts_names_two_numbers() {
 #[test]
 #[entype]
 fn two_contexts_with_ordered_keys_combine() {
-    let rows = entype!(2);
+    let rows = entype!({ 2 });
     {
-        let width = entype!(5);
+        let width = entype!({ 5 });
         // The block's context has the larger key: the sum is a number of it,
         // with the constant `rows`, whichever side it is written on.
         let sum = rows.nat_add(width);
@@ -433,8 +433,8 @@ fn area<R: NatMul<C>, C: Nat>(rows: R, cols: C) -> Nat!(R * C) {
 #[test]
 #[entype]
 fn a_generic_function_takes_labels_as_numbers() {
-    let rows = entype!(2);
-    let cols = entype!(3);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
     assert_eq!(area(rows, cols).value(), 6);
     same_type(area(rows, cols), rows.nat_mul(cols));
     // Different labels, one context: compared at run time.
@@ -463,8 +463,8 @@ fn containers_work_in_generic_code() {
     }
 
     let total = {
-        let rows = entype!(2);
-        let inner = entype!(3);
+        let rows = entype!({ 2 });
+        let inner = entype!({ 3 });
         product(rows, inner)
     };
     assert_eq!(total, 2 + 2);
@@ -484,7 +484,7 @@ fn containers_work_in_generic_code() {
 #[entype]
 fn a_sum_that_overflows_panics() {
     let a = entype!(usize::MAX);
-    let b = entype!(1);
+    let b = entype!({ 1 });
     let _ = a.min(a.nat_add(b));
 }
 
@@ -494,4 +494,74 @@ fn a_sum_that_overflows_panics() {
 fn a_product_that_overflows_panics() {
     let a = entype!(usize::MAX);
     let _ = a.nat_mul(U2::default());
+}
+
+// ---------------------------------------------------------------------------
+// What `entype!` takes
+// ---------------------------------------------------------------------------
+
+fn is_label<N: Label>(_: N) {}
+fn is_static<N: Static>(_: N) {}
+
+#[test]
+#[entype]
+fn an_integer_literal_is_a_static_number() {
+    same_type(entype!(3), U3::default());
+    same_type(entype!(3usize), U3::default());
+    same_type(entype!(0x10), U16::default());
+    is_static(entype!(64));
+    // It is no label, so it may stand where a label may not: in another
+    // macro's arguments, or in an expression.
+    assert_eq!(entype!(4).value(), 4);
+    let n = entype!({ 2 });
+    same_type(n + entype!(1), n + U1::default());
+    // With a name, it is a label of that value.
+    let k = entype!(K @ 3);
+    is_label(k);
+    assert_eq!(k.value(), 3);
+}
+
+#[test]
+#[entype]
+fn any_expression_makes_a_label() {
+    let words = ["a", "bb", "ccc"];
+    let n = entype!(words.len() * 2);
+    is_label(n);
+    assert_eq!(n.value(), 6);
+    let (a, b) = (entype!(n.value() + 1), entype!(words[1].len()));
+    assert_eq!((a.value(), b.value()), (7, 2));
+    let m = entype!(M @ if n.value() > 3 { 10 } else { 20 });
+    assert_eq!(m.value(), 10);
+}
+
+#[cfg(feature = "alloc")]
+#[test]
+#[entype]
+fn an_iterator_of_exact_size_needs_no_iter() {
+    let v = vec![10, 20, 30];
+    // By reference, by value, and a range: each count is a new label.
+    let refs = entype!(&v);
+    let n = refs.count();
+    is_label(n);
+    let doubled: Array<_, i32> = refs.map(|x| x * 2).collect();
+    assert_eq!(*doubled, [20, 40, 60]);
+    let owned = entype!(v);
+    assert_eq!(owned.count().value(), 3);
+    let total: usize = entype!(0..4).into_iter().sum();
+    assert_eq!(total, 6);
+}
+
+#[test]
+#[entype]
+fn the_type_of_the_value_picks_the_form() {
+    // One shape of call, two forms: a `usize` makes a label of its value, an
+    // iterator a label of its length.
+    let len = 3;
+    let n = entype!(len);
+    let it = entype!([1u8, 2, 3]);
+    let len_of_it = entype::iter::FixedIterator::count(&it);
+    assert_eq!((n.value(), len_of_it.value()), (3, 3));
+    // An integer the types have not fixed yet is taken as a `usize`.
+    let m = entype!(len + 2);
+    assert_eq!(m.value(), 5);
 }

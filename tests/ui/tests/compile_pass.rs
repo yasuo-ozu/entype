@@ -61,8 +61,8 @@ mod pass_label_context_lifetime {
     /// No parameters, so the root key: two labels of one context.
     #[entype]
     pub fn run() -> usize {
-        let x = entype!(2);
-        let y = entype!(3);
+        let x = entype!({ 2 });
+        let y = entype!({ 3 });
         sum(x, y)
     }
 }
@@ -113,7 +113,7 @@ mod pass_entype_controls {
     pub fn run(v: usize) -> usize {
         // A label used in the block that binds it, and a plain value out.
         let kept = {
-            let n = entype!(1);
+            let n = entype!({ 1 });
             n.nat_add(n).value()
         };
         // A block in a loop: fine while each label stays in its round.
@@ -269,7 +269,7 @@ mod pass_entype_in_parts_of_a_value {
         };
         let s = Some(entype!(v));
         let mut total = x + a.value() + b.value() + y;
-        total += n.nat_add(entype!(1)).value();
+        total += n.nat_add(entype!({ 1 })).value();
         total + s.unwrap().nat_add(m).value()
     }
 }

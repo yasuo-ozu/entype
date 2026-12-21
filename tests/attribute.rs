@@ -71,7 +71,7 @@ fn expression_blocks(a: usize, lens: &[usize]) -> usize {
         };
     }
     acc + {
-        let k = entype!(1);
+        let k = entype!({ 1 });
         k.nat_add(n).value()
     }
 }
@@ -133,12 +133,12 @@ fn patterns(v: usize) -> usize {
     #[allow(unused_mut)]
     let mut m: _ = entype!(v + 1);
     m = m.nat_add(n).nat_sub(n);
-    let _unused = entype!(0);
+    let _unused = entype!({ 0 });
     let v = entype!(v); // the value is the parameter `v`
     let iter = 4usize;
     let i = entype!(iter); // a variable named `iter`
     let j = entype!(iter + 1);
-    let k = entype::entype!(2);
+    let k = entype::entype!({ 2 });
     n.nat_mul(m).value() + v.value() + i.value() + j.value() + k.value()
 }
 
@@ -242,7 +242,7 @@ fn a_method() {
 /// A caller written above `widen`: its key is the smaller one.
 #[entype]
 fn early_caller() -> usize {
-    let n = entype!(4);
+    let n = entype!({ 4 });
     widen(n, 1)
 }
 
@@ -291,8 +291,8 @@ fn sum_of_two<N: NatAdd<M>, M: Nat>(a: N, b: M) -> usize {
 #[entype]
 #[test]
 fn a_generic_function_mixes_its_labels_with_the_callers() {
-    let n = entype!(3);
-    let m = entype!(4);
+    let n = entype!({ 3 });
+    let m = entype!({ 4 });
     assert_eq!(sum_of_two(n, m), 7);
     assert_eq!(widen(n, 2), 5);
     assert_eq!(twice(n, 2), 7);
@@ -338,7 +338,7 @@ fn from_patterns<N>(n: N, x: usize, y: usize) -> usize {
 #[entype]
 #[test]
 fn labels_named_in_blocks_and_patterns() {
-    let n = entype!(5);
+    let n = entype!({ 5 });
     assert_eq!(widen_by_rounds(n, &[1, 2]), (5 + 2) + 6 + 7 * 2);
     assert_eq!(from_patterns(n, 1, 2), 6 + 7 + 1);
     let three = entype::algebra::U3::default();
@@ -362,7 +362,7 @@ fn widen_both<N>(m: N, v: usize) -> usize {
 #[entype]
 #[test]
 fn labels_of_a_function_that_names_its_labels_combine_with_any_others() {
-    let n = entype!(3);
+    let n = entype!({ 3 });
     assert_eq!(widen_both(n, 2), 5 + 4 + (4 + 5));
 }
 
@@ -706,10 +706,10 @@ fn in_arguments(v: usize, words: &[&str]) -> usize {
     let w = Wrapper(entype!(v + 1));
     let k = core::convert::identity(entype!(iter words.iter()));
     let mut total = s.map_or(0, |a| a.value()) + w.0.value() + k.count().value();
-    total += n.nat_add(entype!(1)).value();
+    total += n.nat_add(entype!({ 1 })).value();
     let mut seen = Vec::new();
     seen.push(entype!(total));
-    let twice = n.nat_mul(entype!(2)).value();
+    let twice = n.nat_mul(entype!({ 2 })).value();
     total + seen[0].value() + twice
 }
 
@@ -1520,7 +1520,7 @@ fn nested_items(v: usize) -> usize {
     mod nested {
         #[entype::entype]
         pub fn one() -> usize {
-            let one = entype!(1);
+            let one = entype!({ 1 });
             entype::nat::Nat::value(one)
         }
     }
@@ -1601,7 +1601,7 @@ fn cfg_labels<N>(m: N, v: usize) -> usize {
 #[entype]
 #[test]
 fn cfg_leaves_labels_out_and_keeps_the_slots() {
-    let m = entype!(1);
+    let m = entype!({ 1 });
     assert_eq!(cfg_labels(m, 2), 5 + 3 + 7 + 2 + (1 + 2) + (1 + 2));
 }
 

@@ -554,8 +554,8 @@ fn views_and_matrix_indexing_check_nothing() {
 #[test]
 #[entype]
 fn the_unchecked_functions_compute_what_they_claim() {
-    let n = entype!(4);
-    let m = entype!(2);
+    let n = entype!({ 4 });
+    let m = entype!({ 2 });
     let mut a: Array<_, u32> = range(Z, n).map(|i| i as u32 + 1).collect();
     assert_eq!(sum_by_fixed_iter(&a), 10);
     double_through_a_view(&mut a);
@@ -678,8 +678,8 @@ fn parts_and_splits_check_nothing() {
 #[test]
 #[entype]
 fn parts_and_splits_give_what_they_claim() {
-    let n = entype!(4);
-    let m = entype!(2);
+    let n = entype!({ 4 });
+    let m = entype!({ 2 });
     let a: Array<U8, u64> = range(Z, U8).map(|i| i as u64).collect();
     assert_eq!(parts_of_a_static_array(&a), 1 + 3 + 2 + 7);
 
@@ -1020,8 +1020,8 @@ fn the_functions_compute_what_they_claim() {
     assert_eq!(seconds.iter().copied().collect::<Vec<_>>(), [0, 10, 20]);
 
     {
-        let rows = entype!(2);
-        let cols = entype!(3);
+        let rows = entype!({ 2 });
+        let cols = entype!({ 3 });
         let a = range(Z, rows).map(|i| i as u32).collect();
         let b = range(Z, rows).map(|i| i as u32).collect();
         let both = range(Z, rows.nat_add(cols)).map(|i| i as u32).collect();
@@ -1031,8 +1031,8 @@ fn the_functions_compute_what_they_claim() {
     };
 
     {
-        let rows = entype!(2);
-        let cols = entype!(2);
+        let rows = entype!({ 2 });
+        let cols = entype!({ 2 });
         let x: Array<_, u32> = range(Z, cols).map(|i| i as u32).collect();
         let y: Array<_, u32> = range(Z, rows).map(|i| i as u32).collect();
         let c: Array<_, u64> = range(Z, cols).map(|i| i as u64).collect();
@@ -1057,8 +1057,8 @@ fn the_functions_compute_what_they_claim() {
     };
 
     {
-        let rows = entype!(3);
-        let cols = entype!(2);
+        let rows = entype!({ 3 });
+        let cols = entype!({ 2 });
         let a: Array<_, u64> = range(Z, rows).map(|i| 10 + i as u64).collect();
         let b: Array<_, u32> = range(Z, rows).map(|i| i as u32).collect();
         let fixed: Array<U8, u64> = range(Z, U8::default()).map(|i| i as u64).collect();
@@ -1079,9 +1079,9 @@ fn the_functions_compute_what_they_claim() {
     // body the key after it.
     #[entype]
     fn nested_index() -> u64 {
-        let rows = entype!(3);
+        let rows = entype!({ 3 });
         {
-            let k = entype!(2);
+            let k = entype!({ 2 });
             let e: Array<_, u64> = range(Z, rows.nat_add(k).inc()).map(|i| i as u64).collect();
             index_nested(&e, rows, k)
         }

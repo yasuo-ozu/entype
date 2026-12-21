@@ -26,9 +26,9 @@ fn same_type<T>(_: T, _: T) {}
 #[test]
 #[entype]
 fn each_check_runs_its_callback_only_when_it_holds() {
-    let a = entype!(2);
-    let b = entype!(3);
-    let c = entype!(3);
+    let a = entype!({ 2 });
+    let b = entype!({ 3 });
+    let c = entype!({ 3 });
     assert!(a.below(b).is_some());
     assert!(b.below(c).is_none());
     assert!(c.below(a).is_none());
@@ -48,8 +48,8 @@ fn each_check_runs_its_callback_only_when_it_holds() {
 #[test]
 #[entype]
 fn an_in_range_holds_its_five_numbers() {
-    let a = entype!(1);
-    let b = entype!(4);
+    let a = entype!({ 1 });
+    let b = entype!({ 4 });
     let p = a.below(b).unwrap();
     let q = p;
     below(p, a, b);
@@ -85,8 +85,8 @@ fn new_checks_and_new_unchecked_trusts() {
     assert!(InRange::<U0, _, U5>::new(U0::default()).is_some());
 
     {
-        let a = entype!(2);
-        let n = entype!(5);
+        let a = entype!({ 2 });
+        let n = entype!({ 5 });
         assert!(InRange::<U0, _, U3>::new(a).is_some());
         assert!(InRange::<U0, _, U3>::new(n).is_none());
     };
@@ -106,9 +106,9 @@ fn new_checks_and_new_unchecked_trusts() {
 #[entype]
 fn new_in_range_takes_the_bounds_as_values() {
     // Labels as the bounds: `a <= i < n`, checked at run time.
-    let a = entype!(1);
-    let i = entype!(3);
-    let n = entype!(5);
+    let a = entype!({ 1 });
+    let i = entype!({ 3 });
+    let n = entype!({ 5 });
     let p = InRange::new_in_range(a, i, n).unwrap();
     assert_eq!((p.lb(), *p, p.ub(), p.dl(), p.du()), (a, i, n, 2, 2));
     assert!(InRange::new_in_range(i, a, n).is_none()); // a is below the lower bound
@@ -138,8 +138,8 @@ fn by_types_gives_typed_distances_with_no_check() {
     assert_eq!(core::mem::size_of_val(&p), 0);
 
     {
-        let m = entype!(2);
-        let n = entype!(3);
+        let m = entype!({ 2 });
+        let n = entype!({ 3 });
         // `0 <= m < m + n + 1`: the distance up is the number `n + 1`.
         let len = m.nat_add(n).nat_add(U1::default());
         let p = InRange::by_types(Z, m, len);
@@ -152,10 +152,10 @@ fn by_types_gives_typed_distances_with_no_check() {
 #[test]
 #[entype]
 fn transit_chains_through_the_shared_number() {
-    let a = entype!(1);
-    let b = entype!(2);
-    let c = entype!(4);
-    let d = entype!(5);
+    let a = entype!({ 1 });
+    let b = entype!({ 2 });
+    let c = entype!({ 4 });
+    let d = entype!({ 5 });
     let ab = a.below(b).unwrap();
     let bc = b.below(c).unwrap();
     let cd = c.below(d).unwrap();
@@ -179,7 +179,7 @@ fn a_proof_between_static_numbers_needs_no_annotation() {
     assert!(U4::default().at_most(U3::default()).is_none());
     assert!(1usize.at_most(U2::default()).is_some());
     {
-        let n = entype!(9);
+        let n = entype!({ 9 });
         let big = U3::default().below(n).unwrap();
         below(p.transit(big), U2::default(), n);
     };
@@ -188,8 +188,8 @@ fn a_proof_between_static_numbers_needs_no_annotation() {
 #[test]
 #[entype]
 fn evidence_is_a_proof_or_a_number_the_types_place() {
-    let a = entype!(1);
-    let n = entype!(4);
+    let a = entype!({ 1 });
+    let n = entype!({ 4 });
     let z = U0::default();
 
     // Proofs checked at run time, for their own bounds and wider ones.
@@ -218,8 +218,8 @@ fn every_number_is_below_inf() {
     below_inf(U64::default());
     let _: Compare<U9, Inf> = Less;
     {
-        let a = entype!(3);
-        let n = entype!(5);
+        let a = entype!({ 3 });
+        let n = entype!({ 5 });
         below_inf(a);
         below_inf(a.nat_add(n).nat_mul(n));
 
@@ -242,9 +242,9 @@ fn every_number_is_below_inf() {
 #[test]
 #[entype]
 fn if_ge_and_if_gt_give_a_lower_bound() {
-    let i = entype!(3);
-    let m = entype!(3);
-    let n = entype!(5);
+    let i = entype!({ 3 });
+    let m = entype!({ 3 });
+    let n = entype!({ 5 });
     // `i >= m`, with no upper bound.
     let p = i.at_least(m).unwrap();
     assert_eq!((p.lb(), *p, p.ub(), p.dl(), p.du()), (m, i, Inf, 0, Inf));
@@ -261,8 +261,8 @@ fn if_ge_and_if_gt_give_a_lower_bound() {
 #[test]
 #[entype]
 fn a_check_on_a_proof_keeps_its_other_bound() {
-    let i = entype!(3);
-    let n = entype!(5);
+    let i = entype!({ 3 });
+    let n = entype!({ 5 });
     // `2 <= i`, then `i < n`: `2 <= i < n`.
     let low = i.at_least(U2::default()).unwrap();
     let both = low.below(n).unwrap();
@@ -289,9 +289,9 @@ fn a_check_on_a_proof_keeps_its_other_bound() {
 #[test]
 #[entype]
 fn a_rewrite_carries_a_proof_over() {
-    let a = entype!(2);
-    let b = entype!(2);
-    let n = entype!(5);
+    let a = entype!({ 2 });
+    let b = entype!({ 2 });
+    let n = entype!({ 5 });
     let b_lt_n = b.below(n).unwrap();
     let twice_b_le_n = b.nat_add(b).at_most(n).unwrap();
     let a_lt_n = a.below(n).unwrap();
@@ -320,8 +320,8 @@ fn a_usize_side_is_checked_by_its_value() {
     use entype::array::Array;
     use entype::iter::{FixedIterator, range};
     {
-        let n = entype!(4);
-        let m = entype!(6);
+        let n = entype!({ 4 });
+        let m = entype!({ 6 });
         let a: Array<_, u32> = range(Z, n).map(|i| i as u32 * 10).collect();
         let b: Array<_, u32> = range(Z, m).map(|i| i as u32).collect();
 
@@ -356,8 +356,8 @@ mod taking_evidence {
     #[test]
     #[entype]
     fn take_takes_a_proof_checked_at_run_time() {
-        let i = entype!(2);
-        let n = entype!(5);
+        let i = entype!({ 2 });
+        let n = entype!({ 5 });
         let a: Array<_, usize> = range(Z, n).map(|x| x * 10).collect();
 
         // `take` counts `i`, with `i <= n` or `i < n` checked.
@@ -378,8 +378,8 @@ mod taking_evidence {
     #[test]
     #[entype]
     fn skip_range_and_split_at_take_typed_evidence() {
-        let m = entype!(2);
-        let n = entype!(3);
+        let m = entype!({ 2 });
+        let n = entype!({ 3 });
         let len = m.nat_add(n).nat_add(U1::default());
         let a: Array<_, usize> = range(Z, len).map(|x| x * 10).collect();
         // `0 <= m < m + n + 1` by the types, so `len - m` is `n + 1`.
@@ -408,8 +408,8 @@ mod taking_evidence {
     #[test]
     #[entype]
     fn take_skip_and_range_still_take_numbers_the_types_order() {
-        let m = entype!(2);
-        let n = entype!(3);
+        let m = entype!({ 2 });
+        let n = entype!({ 3 });
         let a: Array<_, usize> = range(Z, m.nat_add(n)).collect();
         // `m <= m + n`, so no proof is needed, and `skip` counts `n`.
         same_type(a.fixed_iter().take(m).count(), m);
@@ -422,7 +422,7 @@ mod taking_evidence {
     #[entype]
     fn position_proves_its_index_is_in_range() {
         {
-            let n = entype!(4);
+            let n = entype!({ 4 });
             let keys: Array<_, u32> = range(Z, n).map(|i| i as u32 * 10).collect();
             let mut values: Array<_, char> =
                 range(Z, n).map(|i| (b'a' + i as u8) as char).collect();
@@ -455,7 +455,7 @@ mod taking_evidence {
     #[entype]
     fn indices_give_each_index_as_a_proof() {
         {
-            let n = entype!(4);
+            let n = entype!({ 4 });
             let a: Array<_, u32> = range(Z, n).map(|i| i as u32).collect();
             let b: Array<_, u32> = range(Z, n).map(|i| 10 * i as u32).collect();
             let mut out: Array<_, u32> = range(Z, n).map(|_| 0).collect();
@@ -501,8 +501,8 @@ mod taking_evidence {
         assert_eq!(((**a)[0], &(**a)[1..3]), (0, &[1, 2][..]));
 
         {
-            let i = entype!(1);
-            let n = entype!(3);
+            let i = entype!({ 1 });
+            let n = entype!({ 3 });
             // `i < i + 1` by the types.
             let b: Array<_, usize> = range(Z, i.nat_add(U1::default())).collect();
             assert_eq!(b[i], 1);

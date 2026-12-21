@@ -462,8 +462,8 @@ const IN_MACRO_RULES: &str = "`#[entype]` cannot see what a `macro_rules!` body 
     `n` to the macro";
 const IN_CONST_FN: &str = "`#[entype]` cannot bind labels in a `const fn`: the code it writes for \
     `entype!` calls functions that are not `const`; remove `const`";
-const NO_VALUE: &str = "`entype!` takes a value: a `usize`, as `entype!(v)`, or an iterator, as \
-    `entype!(iter v)`";
+const NO_VALUE: &str = "`entype!` takes a value: a `usize` or an iterator of exact size, as \
+    `entype!(v)`, or an integer literal, as `entype!(3)`";
 const NO_NAME: &str = "`entype!` names its label with one identifier before `@`, as \
     `entype!(A1 @ v)` or `entype!(A1 @ iter v)`";
 
@@ -1952,14 +1952,22 @@ impl Expander {
     /// or `slot.bind_iter(args)` for `entype!(iter args)`. It is all at the
     /// user's `entype`, so that rustc's errors about the value or the label
     /// point there, not at the attribute.
-    fn bind(slot: usize, iter: bool, span: Span, args: TokenStream) -> TokenStream {
+    fn bind(
+        krate: &TokenStream,
+        slot: usize,
+        iter: bool,
+        span: Span,
+        args: TokenStream,
+    ) -> TokenStream {
         let slot = Ident::new(
             &local_name(&format!("slot{slot}")),
             Span::mixed_site().located_at(span),
         );
-        let method = Ident::new(if iter { "bind_iter" } else { "bind" }, span);
-        let args = if iter { unbraced(args) } else { args };
-        quote_spanned!(span => #slot.#method(#args))
+        if !iter {
+            return bind_by_kind(krate, quote!(#slot), true, span, args);
+        }
+        let args = unbraced(args);
+        quote_spanned!(span => #slot.bind_iter(#args))
     }
 
     /// The statements of the label `l` of a context in `depth` others, in the
@@ -2005,16 +2013,19 @@ impl Expander {
             let binder = local("binder");
             // All at the user's `entype`, as in `bind`.
             let from = Ident::new(&from.to_string(), from.span().located_at(l.span));
-            let method = Ident::new(if l.iter { "bind_iter" } else { "bind" }, l.span);
-            let value = if l.iter { unbraced(value) } else { value };
-            let bind = quote_spanned!(l.span => #from.#method(#value));
+            let bind = if l.iter {
+                let value = unbraced(value);
+                quote_spanned!(l.span => #from.bind_iter(#value))
+            } else {
+                bind_by_kind(&self.keys.krate, quote!(#from), false, l.span, value)
+            };
             out.extend([quote! {
                 #(#attrs)*
                 #keyword (#(#pat)*, #binder) = #bind #semi
             }]);
         } else {
             out.extend([Self::take(from, slot, 1)]);
-            let bind = Self::bind(slot, l.iter, l.span, value);
+            let bind = Self::bind(&self.keys.krate, slot, l.iter, l.span, value);
             out.extend([quote! {
                 #(#attrs)*
                 #keyword #(#pat)* #(if let Some(ty) = &l.ty) { : #(#ty)* } = #bind #semi
@@ -2080,7 +2091,7 @@ impl Expander {
                 lw.seen += 1;
                 let mut args = TokenStream::new();
                 self.tokens(&call.args, lw.depth + 1, &mut args);
-                Self::bind(slot, call.iter, call.span, args)
+                Self::bind(&self.keys.krate, slot, call.iter, call.span, args)
             }
             Expr::List(g, items, comma) => {
                 let inner = self.lower_elems(items, *comma, lw);
@@ -2598,9 +2609,13 @@ fn is_primitive(ty: &[TokenTree]) -> bool {
 /// the block:
 ///
 /// - `let n = entype!(v);` makes a label from `v`, a `usize`. It is the next
-///   label of the block.
-/// - `let it = entype!(iter v);` makes a label from the length of the iterator
-///   `v`. It gives back the iterator as a fixed iterator of that length.
+///   label of the block. If `v` is an iterator of exact size, it makes a label
+///   from its length, and gives back the iterator as a fixed iterator of that
+///   length. `v` can be any expression; its type picks which, when the code is
+///   built. `entype!(iter v)` asks for the iterator form.
+/// - `entype!(3)`, an integer literal with no suffix or `usize`, is the
+///   static number `U3`, not a label. It takes no place in the block's
+///   labels, and it may stand anywhere. `entype!(NAME @ 3)` is a label.
 ///
 /// `entype!` can also sit deeper in the statement, nested as deep as you like:
 ///
@@ -4252,7 +4267,10 @@ fn expand_with(args: &Args, item: TokenStream) -> TokenStream {
         next_block: 0,
         binds: false,
     };
-    let stream = ex.block(body.stream(), 0).unwrap_or_else(|| body.stream());
+    // `entype!(3)` is the static number, not a label: it is written out
+    // first, so that the rest sees only the labels.
+    let body_stream = static_literals(body.stream(), krate);
+    let stream = ex.block(body_stream.clone(), 0).unwrap_or(body_stream);
     // A `const fn` cannot call what makes a label: an error at `const`, and
     // the function without it, so that its body adds no errors of its own. A
     // `const fn` that binds no label stays as it is.
@@ -4280,6 +4298,89 @@ fn expand_with(args: &Args, item: TokenStream) -> TokenStream {
     let sig = add_predicates(toks.into_iter().collect(), &eq_preds);
     let new_body = quote_spanned!(body.span() => { #stream });
     quote!(#const_error #(#label_errors)* #(#eq_errors)* #sig #new_body)
+}
+
+/// `toks`, with each `entype!(LIT)`, whose argument is an integer literal
+/// with no suffix or `usize`, written as that static number's value. It is
+/// no label: it takes no slot and makes no context, so it may stand anywhere,
+/// also where a label may not. `entype!(NAME @ LIT)` stays a label.
+fn static_literals(toks: TokenStream, krate: &TokenStream) -> TokenStream {
+    let toks: Vec<TokenTree> = toks.into_iter().collect();
+    let mut out = Vec::with_capacity(toks.len());
+    let mut i = 0;
+    while i < toks.len() {
+        if let Some(n) = static_call(&toks, i) {
+            let ty = numbers::digits_type(&n, krate);
+            let span = toks[i].span();
+            out.extend(quote_spanned!(span =>
+                <#ty as ::core::default::Default>::default()
+            ));
+            i += 3;
+            continue;
+        }
+        match &toks[i] {
+            TokenTree::Group(g) => {
+                let mut inner = Group::new(g.delimiter(), static_literals(g.stream(), krate));
+                inner.set_span(g.span());
+                out.push(TokenTree::Group(inner));
+            }
+            other => out.push(other.clone()),
+        }
+        i += 1;
+    }
+    out.into_iter().collect()
+}
+
+/// The static number of the call `entype!(LIT)` at `toks[i]`, if its
+/// argument is an integer literal with no suffix or `usize`.
+fn static_call(toks: &[TokenTree], i: usize) -> Option<numbers::Octal> {
+    if !is_ident(toks.get(i), "entype") || !is_punct(toks.get(i + 1), '!') {
+        return None;
+    }
+    let Some(TokenTree::Group(g)) = toks.get(i + 2) else {
+        return None;
+    };
+    if g.delimiter() != Delimiter::Parenthesis {
+        return None;
+    }
+    match unwrap_none(&g.stream().into_iter().collect::<Vec<_>>()).as_slice() {
+        [TokenTree::Literal(lit)] => numbers::usize_literal(lit),
+        _ => None,
+    }
+}
+
+/// `entype!(v)` without `iter`: binds `v` through `to`, a binder or, with
+/// `slot`, a slot, by the type of `v`: a label of a `usize`, or an iterator of
+/// exact size with its length as a label. The method lookup picks which, when
+/// the code is built (see `scope::__private::Kind`); any other type is an
+/// error that says what `entype!` takes. `v` is the value of a `match`, as in
+/// `assert_eq!`, so its temporaries live to the end of the statement, as in a
+/// call. It is all at the user's `entype`, as in `Expander::bind`, with names
+/// that no code of the user's can see.
+fn bind_by_kind(
+    krate: &TokenStream,
+    to: TokenStream,
+    slot: bool,
+    span: Span,
+    value: TokenStream,
+) -> TokenStream {
+    let s = Span::mixed_site().located_at(span);
+    // The call and the value's name have the user's span itself, so that an
+    // error about the value's type stands at `entype`, not in the attribute's
+    // expansion. Only code that this writes sees the name: the arm holds no
+    // code of the user's.
+    let v = Ident::new("__entype_value", span);
+    let p = quote_spanned!(s => #krate::scope::__private);
+    let method = Ident::new(if slot { "bind_slot" } else { "bind" }, span);
+    let call = quote_spanned!(span => (&&&#p::kind_of(&#v)).entype_kind().#method(#to, #v));
+    quote_spanned! {s=>
+        match #value {
+            #v => {
+                use #p::{AsIter as _, AsNumber as _, AsOther as _};
+                #call
+            }
+        }
+    }
 }
 
 /// `value`, the iterator of `entype!(iter { .. })`, without its braces when

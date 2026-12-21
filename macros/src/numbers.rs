@@ -190,6 +190,15 @@ fn literal_value(text: &str) -> Result<u128, NotANumber> {
     u128::from_str_radix(&digits, radix).map_err(|_| NotANumber::TooLarge)
 }
 
+/// The value of `lit` when it is an integer literal with no suffix or
+/// `usize`, as in `entype!(3)`, which gives the static number: `None` for any
+/// other literal.
+pub(crate) fn usize_literal(lit: &proc_macro2::Literal) -> Option<Octal> {
+    let text = lit.to_string();
+    let text = text.strip_suffix("usize").unwrap_or(&text);
+    literal_value(text).ok().map(Octal::from_u128)
+}
+
 /// `compile_error!(msg)` at the tokens from `start` to `end`, in place of a
 /// type.
 fn error(start: Span, end: Span, msg: &str) -> TokenStream {

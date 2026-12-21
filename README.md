@@ -146,9 +146,12 @@ assert_eq!(labeled(1), 7);
 
 Put `#[entype]` on a function. In its body, `entype!` makes labels:
 
-- `let n = entype!(v);` makes a label from `v`, a `usize`.
-- `let it = entype!(iter v);` makes a label from the length of the iterator
-  `v`. It gives back the iterator as a `FixedIterator` of that length.
+- `let n = entype!(v);` makes a label from `v`, a `usize`. If `v` is an
+  iterator of exact size, such as a `Vec` or `0..k`, it makes a label from its
+  length and gives back the iterator as a `FixedIterator` of that length. `v`
+  can be any expression.
+- `entype!(3)`, an integer literal, is the static number `U3`, not a label.
+  For a label of a value you know, write an expression, as `entype!({ 3 })`.
 
 Each call makes a new label, so a row count and a column count never mix up.
 

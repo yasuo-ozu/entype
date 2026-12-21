@@ -152,8 +152,8 @@ pub unsafe trait Nat:
     ///
     /// #[entype]
     /// fn check_below() {
-    ///     let i = entype!(2);
-    ///     let n = entype!(5);
+    ///     let i = entype!({ 2 });
+    ///     let n = entype!({ 5 });
     ///     assert!(i.below(n).is_some());
     ///     assert!(n.below(i).is_none());
     ///     // A label and a sum with it: `i < i + 1` is checked like any other.
@@ -194,8 +194,8 @@ pub unsafe trait Nat:
     ///
     /// #[entype]
     /// fn check_at_least() {
-    ///     let i = entype!(3);
-    ///     let m = entype!(3);
+    ///     let i = entype!({ 3 });
+    ///     let m = entype!({ 3 });
     ///     let p = i.at_least(m).unwrap(); // i >= m
     ///     assert_eq!((p.lb(), *p, p.ub(), p.dl()), (m, i, Inf, 0));
     ///     assert!(i.above(m).is_none());
@@ -217,8 +217,8 @@ pub unsafe trait Nat:
     ///
     /// #[entype]
     /// fn narrow_both_sides() {
-    ///     let i = entype!(3);
-    ///     let n = entype!(5);
+    ///     let i = entype!({ 3 });
+    ///     let n = entype!({ 5 });
     ///     // `1 <= i <= n`
     ///     let p = i.at_most(n).and_then(|p| p.at_least(U1)).unwrap();
     ///     assert_eq!(format!("{p:?}"), "InRange { lb: U1, n: Poly(3), ub: Poly(6), dl: 2, du: 3 }");

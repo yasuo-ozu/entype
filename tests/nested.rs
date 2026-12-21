@@ -25,10 +25,10 @@ fn same_type<T>(_: T, _: T) {}
 #[test]
 #[entype]
 fn a_label_and_a_lower_number_combine() {
-    let n = entype!(3);
-    let m = entype!(7);
+    let n = entype!({ 3 });
+    let m = entype!({ 7 });
     {
-        let k = entype!(5);
+        let k = entype!({ 5 });
         // `n + k` and `k + n` are one type, in the context with the larger key.
         let nk = n.nat_add(k);
         same_type(nk, k.nat_add(n));
@@ -52,9 +52,9 @@ fn a_label_and_a_lower_number_combine() {
 #[test]
 #[entype]
 fn comparisons_cross_contexts() {
-    let n = entype!(3);
+    let n = entype!({ 3 });
     {
-        let k = entype!(0);
+        let k = entype!({ 0 });
         let c = n.cmp(n.nat_add(k));
         let _: AtMost = c;
         assert_eq!(c.get(), core::cmp::Ordering::Equal);
@@ -66,11 +66,11 @@ fn comparisons_cross_contexts() {
 #[test]
 #[entype]
 fn sums_products_and_constants_of_three_contexts() {
-    let a = entype!(2);
+    let a = entype!({ 2 });
     {
-        let b = entype!(3);
+        let b = entype!({ 3 });
         {
-            let c = entype!(5);
+            let c = entype!({ 5 });
 
             // Sums: one type in any order.
             let abc = a.nat_add(b).nat_add(c);
@@ -126,9 +126,9 @@ fn sums_products_and_constants_of_three_contexts() {
 #[test]
 #[entype]
 fn a_number_of_a_lower_context_is_a_coefficient() {
-    let n = entype!(4);
+    let n = entype!({ 4 });
     {
-        let k = entype!(3);
+        let k = entype!({ 3 });
         // `n * k - k` would be `(n - 1) * k`, which is not proven, since `n`
         // may be 0. But `(n + 1) * k - k` is `n * k`.
         let p = n.nat_add(U1::default()).nat_mul(k);
@@ -142,10 +142,10 @@ fn a_number_of_a_lower_context_is_a_coefficient() {
 #[entype]
 fn substitution_across_contexts() {
     use entype::scope::if_equal;
-    let n = entype!(3);
-    let m = entype!(3);
+    let n = entype!({ 3 });
+    let m = entype!({ 3 });
     {
-        let k = entype!(3);
+        let k = entype!({ 3 });
         let nk = n.nat_add(k);
         // Replacing the higher label by a lower number: `n + n`, lower again.
         let doubled = if_equal(n, k, |rw| rw.number(nk)).unwrap();
@@ -170,25 +170,25 @@ fn substitution_across_contexts() {
 fn ten_contexts() {
     // More than the eight levels that nested contexts once had: each block
     // inside the one before.
-    let x1 = entype!(1);
+    let x1 = entype!({ 1 });
     {
-        let x2 = entype!(2);
+        let x2 = entype!({ 2 });
         {
-            let x3 = entype!(3);
+            let x3 = entype!({ 3 });
             {
-                let x4 = entype!(4);
+                let x4 = entype!({ 4 });
                 {
-                    let x5 = entype!(5);
+                    let x5 = entype!({ 5 });
                     {
-                        let x6 = entype!(6);
+                        let x6 = entype!({ 6 });
                         {
-                            let x7 = entype!(7);
+                            let x7 = entype!({ 7 });
                             {
-                                let x8 = entype!(8);
+                                let x8 = entype!({ 8 });
                                 {
-                                    let x9 = entype!(9);
+                                    let x9 = entype!({ 9 });
                                     {
-                                        let x10 = entype!(10);
+                                        let x10 = entype!({ 10 });
                                         let up = x1
                                             .nat_add(x2)
                                             .nat_add(x3)
@@ -321,13 +321,13 @@ fn a_function_shares_the_root_key_only_with_primitive_parameters() {
 #[test]
 #[entype]
 fn a_block_has_the_key_of_the_block_around_it_one_level_deeper() {
-    let n = entype!(1);
+    let n = entype!({ 1 });
     is_root(key_of(n));
     for i in 0..2 {
         let k = entype!(i);
         after(key_of(n), key_of(k));
         let sum = {
-            let j = entype!(3);
+            let j = entype!({ 3 });
             after(key_of(k), key_of(j));
             same_type(n.nat_add(k).nat_add(j), j.nat_add(k).nat_add(n));
             n.nat_add(k).nat_add(j).value()
@@ -338,7 +338,7 @@ fn a_block_has_the_key_of_the_block_around_it_one_level_deeper() {
     // the function's.
     {
         {
-            let k = entype!(2);
+            let k = entype!({ 2 });
             after(key_of(n), key_of(k));
         }
     }
@@ -353,7 +353,7 @@ mod generic {
     /// Written above `widen`, so its context has the smaller key.
     #[entype]
     fn low_caller() -> usize {
-        let n = entype!(3);
+        let n = entype!({ 3 });
         widen(n, 2)
     }
 
@@ -369,10 +369,10 @@ mod generic {
         assert_eq!(low_caller(), 5);
         // Written below `widen`: the caller's context is the higher one here,
         // and a block in it higher still.
-        let m = entype!(4);
+        let m = entype!({ 4 });
         assert_eq!(widen(m, 2), 6);
         {
-            let k = entype!(1);
+            let k = entype!({ 1 });
             assert_eq!(widen(k, 2), 3);
         }
     }
@@ -411,7 +411,7 @@ mod user_types {
     #[test]
     #[entype]
     fn a_lower_struct_meets_higher_arrays_with_no_conversion() {
-        let n = entype!(3);
+        let n = entype!({ 3 });
         let mut g = Graph {
             weight: range(Z, n).map(|_| 0).collect(),
         };
@@ -433,9 +433,9 @@ mod user_types {
     #[test]
     #[entype]
     fn a_value_typed_by_lower_labels_leaves_the_block() {
-        let n = entype!(2);
+        let n = entype!({ 2 });
         let head = {
-            let k = entype!(3);
+            let k = entype!({ 3 });
             let buf: Array<_, u32> = range(Z, k.nat_add(n)).map(|i| i as u32).collect();
             buf.into_split_at(n).0
         };
@@ -447,9 +447,9 @@ mod user_types {
     #[entype]
     fn a_rewrite_casts_an_array_across_contexts() {
         use entype::scope::if_equal;
-        let n = entype!(2);
+        let n = entype!({ 2 });
         {
-            let k = entype!(2);
+            let k = entype!({ 2 });
             let a: Array<_, u32> = range(Z, n.nat_add(k)).map(|i| i as u32).collect();
             // With `k` replaced by `n`, the length `n + k` is `2 * n`, lower.
             let b = if_equal(n, k, |rw| rw.array(a)).unwrap();

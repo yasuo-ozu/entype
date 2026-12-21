@@ -89,8 +89,10 @@ where
     ///
     /// If `rows * cols` overflows `usize`. Only labeled numbers can cause
     /// this.
+    #[allow(unsafe_code)]
     pub fn from_fn_with(rows: R, cols: C, f: impl FnMut(usize, usize) -> T) -> Self {
-        let cells = Array::build(rows * cols, by_index(cols.value(), f));
+        // SAFETY: `build` runs it once for each of the `rows * cols` cells.
+        let cells = Array::build(rows * cols, unsafe { by_index(cols.value(), f) });
         Matrix { rows, cols, cells }
     }
 
@@ -198,6 +200,7 @@ where
         // written, and `MaybeUninit<X>` has the layout of `X`. Writing all
         // three initializes the matrix. If `f` panics, `write_from_fn` drops
         // what it wrote, and the box is freed without dropping.
+        // `write_from_fn` runs `by_index`'s result once per cell.
         unsafe {
             (&raw mut (*ptr).rows).write(rows);
             (&raw mut (*ptr).cols).write(cols);
@@ -367,10 +370,23 @@ where
 }
 
 /// `f`, called with the index of a cell instead of its row and column, for a
-/// matrix of `width` columns stored row by row. With no columns there are no
-/// cells, so it never runs, and never divides by zero.
-fn by_index<T>(width: usize, mut f: impl FnMut(usize, usize) -> T) -> impl FnMut(usize) -> T {
-    move |k| f(k / width, k % width)
+/// matrix of `width` columns stored row by row.
+///
+/// # Safety
+///
+/// The result runs only for a cell. With no columns there are no cells, so
+/// `width` is not zero whenever it runs.
+#[allow(unsafe_code)]
+unsafe fn by_index<T>(
+    width: usize,
+    mut f: impl FnMut(usize, usize) -> T,
+) -> impl FnMut(usize) -> T {
+    move |k| {
+        // SAFETY: the caller runs this only for a cell, so `width` is not
+        // zero: the division needs no check.
+        unsafe { core::hint::assert_unchecked(width != 0) };
+        f(k / width, k % width)
+    }
 }
 
 /// The cells of [`Matrix::from_diag`], row by row: the items of `diag` on the
@@ -521,10 +537,11 @@ where
             self.rows * other.rows,
             self.cols * other.cols,
             |row, column| {
+                // SAFETY: with `R2` or `C2` zero there are no cells, so this
+                // never runs: the divisions need no check.
+                unsafe { core::hint::assert_unchecked(r2 != 0 && c2 != 0) };
                 // SAFETY: `row` is below `R * R2`, so `row / r2` is below `R`
                 // and `row % r2` below `R2`, and likewise for the columns.
-                // With `R2` or `C2` zero there are no cells, so this never
-                // runs.
                 let (a, b) = unsafe {
                     (
                         self.cell(row / r2, column / c2),

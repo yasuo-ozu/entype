@@ -661,6 +661,64 @@ fn a_loop_over_a_short_static_array_is_one_block() {
 }
 
 // ---------------------------------------------------------------------------
+// Building arrays and matrices out of others
+// ---------------------------------------------------------------------------
+//
+// At these lengths the steps are not all inlined, so a check left inside one
+// would show.
+
+/// `push`: the item from `once` is taken with no check.
+fn push_to_31(a: Array<U31, u32>) -> Array<U32, u32> {
+    a.push(99)
+}
+
+/// `pop`: the items are moved out by the count, with no check.
+fn pop_from_32(a: Array<U32, u32>) -> (Array<U31, u32>, u32) {
+    a.pop()
+}
+
+/// `split_at`: likewise.
+fn split_32(a: Array<U32, u32>) -> (Array<U16, u32>, Array<U16, u32>) {
+    a.split_at(U16)
+}
+
+/// `from_diag`: the row and column of each cell come from a division with no
+/// check for zero.
+fn diag_8(d: Array<U8, u32>) -> Matrix<U8, U8, u32> {
+    Matrix::from_diag(U8::default(), U8::default(), d)
+}
+
+/// `kron`: likewise.
+fn kron_3(a: &Matrix<U3, U3, u32>, b: &Matrix<U3, U3, u32>) -> Matrix<U9, U9, u32> {
+    a.kron(b)
+}
+
+#[test]
+fn building_out_of_others_cannot_panic() {
+    assert_ir!(
+        no_panic & calls.len().eq(0) & branches.len().eq(0),
+        push_to_31,
+        pop_from_32,
+        split_32
+    );
+    // The builder of the storage may be left a call here; it cannot panic.
+    assert_ir!(no_panic, diag_8, kron_3);
+
+    let a: Array<U32, u32> = range(Z, U32).map(|i| i as u32).collect();
+    let (rest, last) = pop_from_32(a);
+    assert_eq!((rest[U30], last), (30, 31));
+    assert_eq!((push_to_31(rest)[U31], push_to_31(rest)[U30]), (99, 30));
+    let (head, tail) = split_32(a);
+    assert_eq!((head[U15], tail[U0]), (15, 16));
+    let d = diag_8(range(Z, U8).map(|i| i as u32 + 1).collect());
+    assert_eq!((d[(U7, U7)], d[(U7, U6)]), (8, 0));
+    let m: Matrix<U3, U3, u32> = range(Z, U9).map(|i| i as u32).collect();
+    let k = kron_3(&m, &m);
+    assert_eq!(k[(U8, U8)], 8 * 8);
+    assert_eq!(k[(U4, U5)], m[(U1, U1)] * m[(U1, U2)]);
+}
+
+// ---------------------------------------------------------------------------
 // And they compute what they claim
 // ---------------------------------------------------------------------------
 

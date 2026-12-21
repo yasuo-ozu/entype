@@ -598,7 +598,9 @@ pub unsafe trait FixedIterator {
             self.map(|(first, second)| (first, Some(second))).collect();
         let seconds = pairs
             .fixed_iter_mut()
-            .map(|pair| pair.1.take().expect("each second item is taken once"))
+            // SAFETY: every second item was put in as `Some`, and each pair is
+            // visited once.
+            .map(|pair| unsafe { pair.1.take().unwrap_unchecked() })
             .collect();
         let firsts = pairs.into_fixed_iter().map(|(first, _)| first).collect();
         (firsts, seconds)
@@ -706,10 +708,9 @@ where
             if let Some(item) = self.current.as_mut().and_then(Iterator::next) {
                 return item;
             }
-            let next = self
-                .items
-                .next()
-                .expect("each item yields `C` items, so there are enough");
+            // SAFETY: each item yields `C` items, and the caller keeps to the
+            // count, `COUNT * C`, so an item is left whenever one is needed.
+            let next = unsafe { self.items.next().unwrap_unchecked() };
             self.current = Some(Counted::new(next.into_fixed_iter()));
         }
     }
@@ -1889,7 +1890,9 @@ unsafe impl<T> FixedIterator for Once<T> {
 
     #[inline(always)]
     unsafe fn next_unchecked(&mut self) -> T {
-        self.value.take().expect("`once` yields one item")
+        // SAFETY: the caller makes at most one call in all, the count, so the
+        // item is still there.
+        unsafe { self.value.take().unwrap_unchecked() }
     }
 }
 
@@ -1898,7 +1901,8 @@ unsafe impl<T> FixedIterator for Once<T> {
 unsafe impl<T> DoubleEndedFixedIterator for Once<T> {
     #[inline(always)]
     unsafe fn next_back_unchecked(&mut self) -> T {
-        self.value.take().expect("`once` yields one item")
+        // SAFETY: as for the front.
+        unsafe { self.value.take().unwrap_unchecked() }
     }
 }
 
@@ -2297,7 +2301,9 @@ where
             }
         }
         self.front_left -= 1;
-        let inner = self.front.as_mut().expect("an item is left by the count");
+        // SAFETY: the caller keeps to the count, so an item is left, and the
+        // branch above put the iterator that holds it in `front`.
+        let inner = unsafe { self.front.as_mut().unwrap_unchecked() };
         // SAFETY: `front_left` counts the items left in `front`.
         unsafe { inner.next_unchecked() }
     }
@@ -2328,7 +2334,8 @@ where
             }
         }
         self.back_left -= 1;
-        let inner = self.back.as_mut().expect("an item is left by the count");
+        // SAFETY: as for the front, with the ends swapped.
+        let inner = unsafe { self.back.as_mut().unwrap_unchecked() };
         // SAFETY: `back_left` counts the items left in `back`.
         unsafe { inner.next_back_unchecked() }
     }

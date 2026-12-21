@@ -224,15 +224,19 @@ impl<D: Nat, T> Array<D, T> {
     /// It compiles only where the types prove `D >= 1`. So it does not compile
     /// for `Z`. For a labeled length, it compiles only for one such as
     /// `n + 1`.
+    #[allow(unsafe_code)]
     pub fn pop(self) -> (Array<Diff<D, U1>, T>, T)
     where
         D: NatSub<U1>,
         Diff<D, U1>: Nat,
     {
         let new_dim = self.dim() - U1;
-        let mut items = self.storage.into_items();
-        let rest = Array::build(new_dim, |_| items.next().expect("D items"));
-        let last = items.next().expect("D items");
+        let mut items = self.into_fixed_iter();
+        // SAFETY: `build` calls this `D - 1` times, and then one more call:
+        // `D` in all, the count of `items`, which came by value.
+        let rest = Array::build(new_dim, |_| unsafe { items.next_unchecked() });
+        // SAFETY: as above.
+        let last = unsafe { items.next_unchecked() };
         (rest, last)
     }
 
@@ -338,6 +342,7 @@ impl<D: Nat, T> Array<D, T> {
     /// ```
     #[allow(clippy::type_complexity)]
     // The parts' lengths are parameters, as in `append`.
+    #[allow(unsafe_code)]
     pub fn split_at<P, N, R>(self, i: P) -> (Array<N, T>, Array<R, T>)
     where
         D: NatInc + NatSub<N, Output = R>,
@@ -346,10 +351,12 @@ impl<D: Nat, T> Array<D, T> {
         R: Nat,
     {
         let (dim, i) = (self.dim(), i.n());
-        let mut items = self.storage.into_items();
-        // The evidence shows `i <= D`, so both parts are there.
-        let head = Array::build(i, |_| items.next().expect("i <= D"));
-        let tail = Array::build(dim - i, |_| items.next().expect("D items"));
+        let mut items = self.into_fixed_iter();
+        // SAFETY: the evidence shows `i <= D`, and `build` calls these `i` and
+        // `D - i` times: `D` in all, the count of `items`, which came by value.
+        let head = Array::build(i, |_| unsafe { items.next_unchecked() });
+        // SAFETY: as above.
+        let tail = Array::build(dim - i, |_| unsafe { items.next_unchecked() });
         (head, tail)
     }
 }

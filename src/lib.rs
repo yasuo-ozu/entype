@@ -126,11 +126,11 @@ mod sealed {
     ///
     /// The impls are in `array` (static numbers) and `poly` (labeled numbers).
     /// Whether a number is static or labeled: what a `View` of that length
-    /// holds, its [`Tail`].
+    /// holds, its [`Elements`].
     #[doc(hidden)]
     pub trait Kind {
         /// The elements of a `View` of length `D`, in place.
-        type Tail<D: Backing, T>: ?Sized;
+        type Elements<D: Backing, T>: ?Sized;
     }
 
     /// The kind of a static number. A `View` holds the inline storage: it is
@@ -139,7 +139,7 @@ mod sealed {
     pub enum StaticKind {}
 
     impl Kind for StaticKind {
-        type Tail<D: Backing, T> = D::Repr<T>;
+        type Elements<D: Backing, T> = D::Repr<T>;
     }
 
     /// The kind of a labeled number. A `View` holds `[T]`: it is unsized, and
@@ -148,51 +148,51 @@ mod sealed {
     pub enum LabeledKind {}
 
     impl Kind for LabeledKind {
-        type Tail<D: Backing, T> = [T];
+        type Elements<D: Backing, T> = [T];
     }
 
     /// The elements of a `View` of length `D`, in place.
-    pub type Tail<D, T> = <<D as Backing>::Kind as Kind>::Tail<D, T>;
+    pub type Elements<D, T> = <<D as Backing>::Kind as Kind>::Elements<D, T>;
 
     #[doc(hidden)]
     pub trait Backing: Sized {
         /// The storage type. It holds exactly this many `T`.
         type Repr<T>: crate::array::Cells<T>;
 
-        /// Whether the number is static or labeled. It picks the elements of
-        /// a `View` of this length, its [`Tail`]. `Static` fixes it to
+        /// Whether the number is static or labeled. It picks the
+        /// [`Elements`] of a `View` of this length. `Static` fixes it to
         /// [`StaticKind`], so a generic static `View` is known to be sized.
         type Kind: Kind;
 
-        /// Borrows the elements of `storage` as cells.
-        fn repr_as_tail<T>(storage: &Self::Repr<T>) -> &Tail<Self, T>;
+        /// Borrows the elements of `storage`, as the [`Elements`] of a `View`.
+        fn repr_as_elements<T>(storage: &Self::Repr<T>) -> &Elements<Self, T>;
 
-        /// Borrows the elements of `storage` as cells, mutably.
-        fn repr_as_tail_mut<T>(storage: &mut Self::Repr<T>) -> &mut Tail<Self, T>;
+        /// As `repr_as_elements`, mutably.
+        fn repr_as_elements_mut<T>(storage: &mut Self::Repr<T>) -> &mut Elements<Self, T>;
 
-        /// The cells of `dim` elements from `first`: `first` itself for a
-        /// static number, and a slice pointer of length `dim` for a labeled
+        /// The [`Elements`] of `dim` elements from `first`: `first` itself for
+        /// a static number, and a slice pointer of length `dim` for a labeled
         /// one.
-        fn tail_ptr<T>(first: *const T, dim: Self) -> *const Tail<Self, T>;
+        fn elements_ptr<T>(first: *const T, dim: Self) -> *const Elements<Self, T>;
 
-        /// As `tail_ptr`, mutably.
-        fn tail_ptr_mut<T>(first: *mut T, dim: Self) -> *mut Tail<Self, T>;
+        /// As `elements_ptr`, mutably.
+        fn elements_ptr_mut<T>(first: *mut T, dim: Self) -> *mut Elements<Self, T>;
 
-        /// Reads back the number of elements in `cells`.
+        /// Reads back the number of `elements`.
         ///
         /// # Safety
         ///
-        /// `cells` must hold a number of this type of elements. From any
-        /// other cells, a labeled number could get a value that its labels do
-        /// not have.
+        /// `elements` must hold a number of this type of elements. From any
+        /// others, a labeled number could get a value that its labels do not
+        /// have.
         #[allow(unsafe_code)]
-        unsafe fn tail_dim<T>(cells: &Tail<Self, T>) -> Self;
+        unsafe fn elements_dim<T>(elements: &Elements<Self, T>) -> Self;
 
-        /// Returns the cells as a slice, in index order.
-        fn tail_as_slice<T>(cells: &Tail<Self, T>) -> &[T];
+        /// Returns the elements as a slice, in index order.
+        fn elements_as_slice<T>(elements: &Elements<Self, T>) -> &[T];
 
-        /// Returns the cells as a mutable slice, in index order.
-        fn tail_as_mut_slice<T>(cells: &mut Tail<Self, T>) -> &mut [T];
+        /// Returns the elements as a mutable slice, in index order.
+        fn elements_as_mut_slice<T>(elements: &mut Elements<Self, T>) -> &mut [T];
 
         /// Builds storage of this length. It calls `f` with each index in
         /// `0..value()`, in order.

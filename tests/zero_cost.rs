@@ -435,7 +435,7 @@ fn sum_by_fixed_iter<Cx: Context>(a: &Array<Rows<Cx>, u32>) -> u32 {
 
 /// Every element of a borrow of run-time length, doubled in place through the
 /// `&mut View` given by value: no check either.
-fn double_through_array_ref<Cx: Context>(r: &mut View<Rows<Cx>, u32>) {
+fn double_through_a_view<Cx: Context>(r: &mut View<Rows<Cx>, u32>) {
     for x in r.into_fixed_iter() {
         *x = x.wrapping_mul(2);
     }
@@ -452,15 +452,12 @@ fn sum_moved_out(a: Array<U4, u32>, b: Array<U4, u32>) -> u32 {
 }
 
 /// A write through a `&mut View` by a static index: one store.
-fn write_array_ref(r: &mut View<U8, u64>) {
+fn write_a_view(r: &mut View<U8, u64>) {
     r[U3] = 7;
 }
 
 /// A read through a `&View` by a proof: one load.
-fn array_ref_by_proof<Cx: Context>(
-    r: &View<Rows<Cx>, u64>,
-    p: InRange<U0, Cols<Cx>, Rows<Cx>>,
-) -> u64 {
+fn view_by_proof<Cx: Context>(r: &View<Rows<Cx>, u64>, p: InRange<U0, Cols<Cx>, Rows<Cx>>) -> u64 {
     r[p]
 }
 
@@ -528,13 +525,13 @@ fn loops_over_run_time_lengths_check_no_index() {
     assert_ir!(
         no_panic & calls.len().eq(0),
         sum_by_fixed_iter::<Grid>,
-        double_through_array_ref::<Grid>,
+        double_through_a_view::<Grid>,
         matrix_dot
     );
 }
 
 #[test]
-fn array_ref_and_matrix_indexing_check_nothing() {
+fn views_and_matrix_indexing_check_nothing() {
     assert_ir!(
         no_panic
             & calls.len().eq(0)
@@ -542,12 +539,12 @@ fn array_ref_and_matrix_indexing_check_nothing() {
             & basic_blocks.len().eq(1)
             & allocas.len().eq(0),
         sum_moved_out,
-        write_array_ref,
+        write_a_view,
         span_then_index,
         index_a_part_of_a_run_time_length::<Grid>,
         view_first_and_last,
         last_of_a_run_time_length::<Grid>,
-        array_ref_by_proof::<Grid>,
+        view_by_proof::<Grid>,
         split_then_index::<Grid>,
         matrix_at,
         matrix_by_proofs::<Grid>
@@ -561,13 +558,13 @@ fn the_unchecked_functions_compute_what_they_claim() {
     let m = entype!(2);
     let mut a: Array<_, u32> = range(Z, n).map(|i| i as u32 + 1).collect();
     assert_eq!(sum_by_fixed_iter(&a), 10);
-    double_through_array_ref(&mut a);
+    double_through_a_view(&mut a);
     assert_eq!(*a, [2, 4, 6, 8]);
     let (x, y): (Array<U4, u32>, Array<U4, u32>) = ([1, 2, 3, 4].into(), [10, 20, 30, 40].into());
     assert_eq!(sum_moved_out(x, y), 10 + 40 + 90 + 160);
 
     let mut c: Array<U8, u64> = range(Z, U8).map(|i| i as u64).collect();
-    write_array_ref(&mut c);
+    write_a_view(&mut c);
     assert_eq!(c[U3], 7);
     assert_eq!(span_then_index(&c), 7);
     assert_eq!(view_first_and_last(&c), 7);
@@ -576,7 +573,7 @@ fn the_unchecked_functions_compute_what_they_claim() {
 
     let d: Array<_, u64> = range(Z, n).map(|i| i as u64 * 100).collect();
     let p = m.below(n).unwrap();
-    assert_eq!(array_ref_by_proof(&d, p), 200);
+    assert_eq!(view_by_proof(&d, p), 200);
 
     let e: Array<_, u64> = range(Z, n + m).map(|i| i as u64).collect();
     let q = 1.below(m).unwrap();
@@ -591,6 +588,115 @@ fn the_unchecked_functions_compute_what_they_claim() {
     let g = Matrix::from_fn_with(n, m, |r, c| (r * 10 + c) as u32);
     let (row, column) = (3.below(n).unwrap(), 1.below(m).unwrap());
     assert_eq!(matrix_by_proofs(&g, row, column), 31);
+}
+
+// ---------------------------------------------------------------------------
+// Parts, splits and copies of views
+// ---------------------------------------------------------------------------
+
+/// Each kind of part of a static array, then an element of it: loads.
+fn parts_of_a_static_array(a: &Array<U8, u64>) -> u64 {
+    a[..U3][U1]
+        .wrapping_add(a[..=U3][U3])
+        .wrapping_add(a[U2..][U0])
+        .wrapping_add(a[..][U7])
+}
+
+/// `..rows` of a view of run-time length `rows + cols`, then an element of it.
+fn part_up_to_a_label<Cx: Context>(
+    r: &View<Sum<Rows<Cx>, Cols<Cx>>, u64>,
+    rows: Rows<Cx>,
+    p: InRange<U0, usize, Rows<Cx>>,
+) -> u64 {
+    r.get(..rows)[p]
+}
+
+/// `..=p`, with `p` a proof that `cols < rows`: a part of length `cols + 1`.
+fn part_through_a_proof<Cx: Context>(
+    r: &View<Rows<Cx>, u64>,
+    p: InRange<U0, Cols<Cx>, Rows<Cx>>,
+    q: InRange<U0, usize, Inc<Cols<Cx>>>,
+) -> u64 {
+    r.get(..=p)[q]
+}
+
+/// `span(rows, end)`, with `end` of type `rows + cols`: a part of length
+/// `cols`. (Adding `rows + cols` here would check for overflow.)
+fn span_of_labels<Cx: Context>(
+    r: &View<Sum<Rows<Cx>, Cols<Cx>>, u64>,
+    rows: Rows<Cx>,
+    end: Sum<Rows<Cx>, Cols<Cx>>,
+    p: InRange<U0, usize, Cols<Cx>>,
+) -> u64 {
+    r.get(span(rows, end))[p]
+}
+
+/// `split_at_mut`, then a write to each part: two stores.
+fn split_mut_then_write<Cx: Context>(
+    r: &mut View<Sum<Rows<Cx>, Cols<Cx>>, u64>,
+    rows: Rows<Cx>,
+    p: InRange<U0, usize, Rows<Cx>>,
+    q: InRange<U0, usize, Cols<Cx>>,
+) {
+    let (head, tail) = r.split_at_mut(rows);
+    head[p] = 1;
+    tail[q] = 2;
+}
+
+/// A static part copied out into an `Array`: it moves as it is.
+fn copy_a_part_out(a: &Array<U8, u32>) -> Array<U3, u32> {
+    Array::from(a[span(U2, U5)])
+}
+
+/// An element that is `Clone` but not `Copy`, so a view of it is not `Copy`.
+#[derive(Clone, PartialEq, Debug)]
+struct Item(u32);
+
+/// A static view cloned into an `Array`.
+fn clone_a_view(r: &View<U4, Item>) -> Array<U4, Item> {
+    r.clone().into()
+}
+
+#[test]
+fn parts_splits_and_copies_check_nothing() {
+    assert_ir!(
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        parts_of_a_static_array,
+        part_up_to_a_label::<Grid>,
+        part_through_a_proof::<Grid>,
+        span_of_labels::<Grid>,
+        split_mut_then_write::<Grid>,
+        copy_a_part_out,
+        clone_a_view
+    );
+}
+
+#[test]
+#[entype]
+fn parts_splits_and_copies_give_what_they_claim() {
+    let n = entype!(4);
+    let m = entype!(2);
+    let a: Array<U8, u64> = range(Z, U8).map(|i| i as u64).collect();
+    assert_eq!(parts_of_a_static_array(&a), 1 + 3 + 2 + 7);
+
+    let mut b: Array<_, u64> = range(Z, n + m).map(|i| i as u64 * 10).collect();
+    assert_eq!(part_up_to_a_label(&b, n, 3.below(n).unwrap()), 30);
+    assert_eq!(span_of_labels(&b, n, n + m, 1.below(m).unwrap()), 50);
+    split_mut_then_write(&mut b, n, 0.below(n).unwrap(), 1.below(m).unwrap());
+    assert_eq!(*b.as_slice(), [1, 10, 20, 30, 40, 2]);
+
+    let c: Array<_, u64> = range(Z, n).map(|i| i as u64).collect();
+    let q = 2.below(m + U1).unwrap();
+    assert_eq!(part_through_a_proof(&c, m.below(n).unwrap(), q), 2);
+
+    let d: Array<U8, u32> = range(Z, U8).map(|i| i as u32).collect();
+    assert_eq!(*copy_a_part_out(&d), [2, 3, 4]);
+    let e: Array<U4, Item> = range(Z, U4).map(|i| Item(i as u32)).collect();
+    assert_eq!(*clone_a_view(&e), [Item(0), Item(1), Item(2), Item(3)]);
 }
 
 // ---------------------------------------------------------------------------

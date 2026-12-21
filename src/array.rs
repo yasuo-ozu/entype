@@ -417,7 +417,7 @@ impl<D: Nat, T> core::ops::Deref for Array<D, T> {
 
     #[inline(always)]
     fn deref(&self) -> &View<D, T> {
-        View::from_tail(D::repr_as_tail(&self.storage))
+        View::from_elements(D::repr_as_elements(&self.storage))
     }
 }
 
@@ -425,7 +425,7 @@ impl<D: Nat, T> core::ops::Deref for Array<D, T> {
 impl<D: Nat, T> core::ops::DerefMut for Array<D, T> {
     #[inline(always)]
     fn deref_mut(&mut self) -> &mut View<D, T> {
-        View::from_tail_mut(D::repr_as_tail_mut(&mut self.storage))
+        View::from_elements_mut(D::repr_as_elements_mut(&mut self.storage))
     }
 }
 
@@ -481,7 +481,7 @@ impl<D: Nat, T> IntoIter<D, T> {
     /// storage held inline moves with the iterator.
     #[inline(always)]
     fn base(&mut self) -> *mut T {
-        D::tail_as_mut_slice(D::repr_as_tail_mut(&mut self.storage)).as_mut_ptr()
+        D::elements_as_mut_slice(D::repr_as_elements_mut(&mut self.storage)).as_mut_ptr()
     }
 }
 

@@ -414,34 +414,34 @@ impl<T> NeedsAlloc<T> {
     const ERROR: () = panic!("an `Array` of a labeled length needs the `alloc` feature");
 }
 
-// The cells of a labeled number, with or without `alloc`: `[T]`, whose
-// length is the value.
-macro_rules! poly_cells {
+// The elements of a view of a labeled length, with or without `alloc`: `[T]`,
+// whose length is the value.
+macro_rules! poly_elements {
     () => {
         #[inline(always)]
-        fn tail_ptr<T>(first: *const T, dim: Self) -> *const [T] {
+        fn elements_ptr<T>(first: *const T, dim: Self) -> *const [T] {
             core::ptr::slice_from_raw_parts(first, dim.value)
         }
 
         #[inline(always)]
-        fn tail_ptr_mut<T>(first: *mut T, dim: Self) -> *mut [T] {
+        fn elements_ptr_mut<T>(first: *mut T, dim: Self) -> *mut [T] {
             core::ptr::slice_from_raw_parts_mut(first, dim.value)
         }
 
         #[allow(unsafe_code)]
         #[inline(always)]
-        unsafe fn tail_dim<T>(cells: &[T]) -> Self {
-            Poly::trusted(cells.len())
+        unsafe fn elements_dim<T>(elements: &[T]) -> Self {
+            Poly::trusted(elements.len())
         }
 
         #[inline(always)]
-        fn tail_as_slice<T>(cells: &[T]) -> &[T] {
-            cells
+        fn elements_as_slice<T>(elements: &[T]) -> &[T] {
+            elements
         }
 
         #[inline(always)]
-        fn tail_as_mut_slice<T>(cells: &mut [T]) -> &mut [T] {
-            cells
+        fn elements_as_mut_slice<T>(elements: &mut [T]) -> &mut [T] {
+            elements
         }
     };
 }
@@ -464,15 +464,15 @@ impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
         storage.absurd()
     }
 
-    fn repr_as_tail<T>(storage: &Self::Repr<T>) -> &[T] {
+    fn repr_as_elements<T>(storage: &Self::Repr<T>) -> &[T] {
         storage.absurd()
     }
 
-    fn repr_as_tail_mut<T>(storage: &mut Self::Repr<T>) -> &mut [T] {
+    fn repr_as_elements_mut<T>(storage: &mut Self::Repr<T>) -> &mut [T] {
         storage.absurd()
     }
 
-    poly_cells!();
+    poly_elements!();
 }
 
 #[cfg(feature = "alloc")]
@@ -495,16 +495,16 @@ impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
     }
 
     #[inline(always)]
-    fn repr_as_tail<T>(storage: &Box<[T]>) -> &[T] {
+    fn repr_as_elements<T>(storage: &Box<[T]>) -> &[T] {
         storage
     }
 
     #[inline(always)]
-    fn repr_as_tail_mut<T>(storage: &mut Box<[T]>) -> &mut [T] {
+    fn repr_as_elements_mut<T>(storage: &mut Box<[T]>) -> &mut [T] {
         storage
     }
 
-    poly_cells!();
+    poly_elements!();
 
     #[allow(unsafe_code)]
     unsafe fn repr_free_cells<T>(storage: &mut core::mem::ManuallyDrop<Box<[T]>>) {

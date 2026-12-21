@@ -11,7 +11,7 @@ use core::fmt::{self, Debug};
 use core::marker::PhantomData;
 use core::panic::{RefUnwindSafe, UnwindSafe};
 
-use crate::sealed::Tail;
+use crate::sealed::Elements;
 
 // ---------------------------------------------------------------------------
 // The view
@@ -44,7 +44,7 @@ use crate::sealed::Tail;
 #[doc = "[`Array`]: crate::array::Array"]
 #[repr(transparent)]
 pub struct View<D: Nat, T> {
-    cells: Tail<D, T>,
+    elements: Elements<D, T>,
 }
 
 // SAFETY: a `View` holds `D` elements of `T` and nothing else, as `[T]` does.
@@ -56,26 +56,26 @@ unsafe impl<D: Nat, T: Send> Send for View<D, T> {}
 #[allow(unsafe_code)]
 unsafe impl<D: Nat, T: Sync> Sync for View<D, T> {}
 // The other auto traits likewise follow `T`. For a generic `D`, the compiler
-// cannot see through the cells' type to find them.
+// cannot see through the elements' type to find them.
 impl<D: Nat, T: Unpin> Unpin for View<D, T> {}
 impl<D: Nat, T: UnwindSafe> UnwindSafe for View<D, T> {}
 impl<D: Nat, T: RefUnwindSafe> RefUnwindSafe for View<D, T> {}
 
 impl<D: Nat, T> View<D, T> {
-    /// The view of `cells`.
+    /// The view of `elements`.
     #[allow(unsafe_code)]
     #[inline(always)]
-    pub(crate) fn from_tail(cells: &Tail<D, T>) -> &Self {
-        // SAFETY: `View` is `repr(transparent)` over its cells.
-        unsafe { &*(cells as *const Tail<D, T> as *const Self) }
+    pub(crate) fn from_elements(elements: &Elements<D, T>) -> &Self {
+        // SAFETY: `View` is `repr(transparent)` over its elements.
+        unsafe { &*(elements as *const Elements<D, T> as *const Self) }
     }
 
-    /// The view of `cells`, mutably.
+    /// The view of `elements`, mutably.
     #[allow(unsafe_code)]
     #[inline(always)]
-    pub(crate) fn from_tail_mut(cells: &mut Tail<D, T>) -> &mut Self {
-        // SAFETY: as for `from_tail`.
-        unsafe { &mut *(cells as *mut Tail<D, T> as *mut Self) }
+    pub(crate) fn from_elements_mut(elements: &mut Elements<D, T>) -> &mut Self {
+        // SAFETY: as for `from_elements`.
+        unsafe { &mut *(elements as *mut Elements<D, T> as *mut Self) }
     }
 
     /// # Safety
@@ -86,8 +86,8 @@ impl<D: Nat, T> View<D, T> {
     #[inline(always)]
     pub(crate) unsafe fn from_raw_parts<'r>(first: *const T, dim: D) -> &'r Self {
         // SAFETY: the caller's promise, and `View` is `repr(transparent)`
-        // over the cells that `tail_ptr` points to.
-        unsafe { &*(D::tail_ptr(first, dim) as *const Self) }
+        // over the elements that `elements_ptr` points to.
+        unsafe { &*(D::elements_ptr(first, dim) as *const Self) }
     }
 
     /// # Safety
@@ -99,7 +99,7 @@ impl<D: Nat, T> View<D, T> {
     #[inline(always)]
     pub(crate) unsafe fn from_raw_parts_mut<'r>(first: *mut T, dim: D) -> &'r mut Self {
         // SAFETY: as for `from_raw_parts`.
-        unsafe { &mut *(D::tail_ptr_mut(first, dim) as *mut Self) }
+        unsafe { &mut *(D::elements_ptr_mut(first, dim) as *mut Self) }
     }
 
     /// Returns the length, as a number of type `D`.
@@ -108,7 +108,7 @@ impl<D: Nat, T> View<D, T> {
     pub fn dim(&self) -> D {
         // SAFETY: every view is made for a number of type `D` (see
         // `from_raw_parts` and `Array`'s `Deref`).
-        unsafe { D::tail_dim(&self.cells) }
+        unsafe { D::elements_dim(&self.elements) }
     }
 
     /// Returns an element or a part, with no check at run time: what `index`
@@ -233,13 +233,13 @@ impl<D: Nat, T> View<D, T> {
     /// the slice's check.
     #[inline(always)]
     pub fn as_slice(&self) -> &[T] {
-        D::tail_as_slice(&self.cells)
+        D::elements_as_slice(&self.elements)
     }
 
     /// The elements, as a mutable slice.
     #[inline(always)]
     pub fn as_mut_slice(&mut self) -> &mut [T] {
-        D::tail_as_mut_slice(&mut self.cells)
+        D::elements_as_mut_slice(&mut self.elements)
     }
 }
 
@@ -265,7 +265,7 @@ impl<D: Nat, T> core::ops::DerefMut for View<D, T> {
 impl<D: Static, T: Clone> Clone for View<D, T> {
     fn clone(&self) -> Self {
         View {
-            cells: self.cells.clone_cells(),
+            elements: self.elements.clone_cells(),
         }
     }
 }
@@ -279,7 +279,7 @@ impl<D: Static, T> From<View<D, T>> for Array<D, T> {
     #[inline(always)]
     fn from(view: View<D, T>) -> Self {
         Array {
-            storage: view.cells,
+            storage: view.elements,
         }
     }
 }

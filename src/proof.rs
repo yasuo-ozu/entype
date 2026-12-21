@@ -350,7 +350,7 @@ impl<LB, N, UB, DL, DU> crate::sealed::Sealed for InRange<LB, N, UB, DL, DU> {}
 /// This trait is sealed, so only this crate implements it. The uses above rely
 /// on that.
 ///
-#[doc = "[array-split-at]: crate::array::Array::split_at"]
+#[doc = "[array-split-at]: crate::array::View::split_at"]
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not show that a number lies in `{LB}..{UB}`",
     note = "use a proof `InRange` within those bounds, or a number whose type lies in them",

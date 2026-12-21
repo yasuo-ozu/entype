@@ -284,7 +284,15 @@ pub unsafe trait Nat:
 )]
 #[allow(unsafe_code)]
 pub unsafe trait Static:
-    Nat + Copy + Default + Debug + Display + Hash + Deref<Target = usize> + 'static
+    Nat
+    + sealed::Backing<Kind = sealed::StaticKind>
+    + Copy
+    + Default
+    + Debug
+    + Display
+    + Hash
+    + Deref<Target = usize>
+    + 'static
 {
     /// The value of the number as a `usize`.
     const USIZE: usize;

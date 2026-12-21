@@ -152,11 +152,11 @@ fn enumerate_pairs_each_item_with_its_index() {
         let n = entype!(3);
         let a: Array<_, _> = range(Z, n).map(|i| i * 10).collect();
         for (i, x) in a.fixed_iter().copied().enumerate() {
-            assert_eq!((*a)[i], x);
+            assert_eq!((**a)[i], x);
         }
         // The count stays `n`, so the pairs still collect.
         let indexed: Array<_, _> = a.fixed_iter().enumerate().collect();
-        assert_eq!((*indexed)[2], (2, &20));
+        assert_eq!((**indexed)[2], (2, &20));
     };
 
     // With a static count too, and from the back.
@@ -182,7 +182,7 @@ fn indexed_gives_each_index_as_a_proof() {
         let it = a.fixed_iter().indexed();
         same_type(it.count(), n);
         let pairs: Array<_, _> = it.collect();
-        assert_eq!(*(*pairs)[2].0, 2);
+        assert_eq!(*(**pairs)[2].0, 2);
     };
 
     // With a static count too, and from the back.

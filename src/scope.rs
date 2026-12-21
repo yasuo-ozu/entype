@@ -202,7 +202,7 @@
 //! #[entype(N = M + 1)]
 //! impl<M, N> Table<M, N> {
 //!     fn total(&self) -> u64 {
-//!         (*self.sums)[self.sums.len() - 1]
+//!         (**self.sums)[self.sums.len() - 1]
 //!     }
 //! }
 //!

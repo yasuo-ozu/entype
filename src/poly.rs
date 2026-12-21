@@ -414,10 +414,44 @@ impl<T> NeedsAlloc<T> {
     const ERROR: () = panic!("an `Array` of a labeled length needs the `alloc` feature");
 }
 
-/// Without `alloc`, a labeled number has storage that cannot be built.
+// The cells of a labeled number, with or without `alloc`: `[T]`, whose
+// length is the value.
+macro_rules! poly_cells {
+    () => {
+        #[inline(always)]
+        fn tail_ptr<T>(first: *const T, dim: Self) -> *const [T] {
+            core::ptr::slice_from_raw_parts(first, dim.value)
+        }
+
+        #[inline(always)]
+        fn tail_ptr_mut<T>(first: *mut T, dim: Self) -> *mut [T] {
+            core::ptr::slice_from_raw_parts_mut(first, dim.value)
+        }
+
+        #[allow(unsafe_code)]
+        #[inline(always)]
+        unsafe fn tail_dim<T>(cells: &[T]) -> Self {
+            Poly::trusted(cells.len())
+        }
+
+        #[inline(always)]
+        fn tail_as_slice<T>(cells: &[T]) -> &[T] {
+            cells
+        }
+
+        #[inline(always)]
+        fn tail_as_mut_slice<T>(cells: &mut [T]) -> &mut [T] {
+            cells
+        }
+    };
+}
+
+/// Without `alloc`, a labeled number has storage that cannot be built. Its
+/// views need no allocator: they are `[T]`.
 #[cfg(not(feature = "alloc"))]
 impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
     type Repr<T> = crate::array::Unallocated<T>;
+    type Kind = crate::sealed::LabeledKind;
 
     fn repr_from_fn<T>(self, _: impl FnMut(usize) -> T) -> Self::Repr<T> {
         #[allow(clippy::let_unit_value)]
@@ -430,18 +464,21 @@ impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
         storage.absurd()
     }
 
-    fn repr_as_slice<T>(storage: &Self::Repr<T>) -> &[T] {
+    fn repr_as_tail<T>(storage: &Self::Repr<T>) -> &[T] {
         storage.absurd()
     }
 
-    fn repr_as_mut_slice<T>(storage: &mut Self::Repr<T>) -> &mut [T] {
+    fn repr_as_tail_mut<T>(storage: &mut Self::Repr<T>) -> &mut [T] {
         storage.absurd()
     }
+
+    poly_cells!();
 }
 
 #[cfg(feature = "alloc")]
 impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
     type Repr<T> = Box<[T]>;
+    type Kind = crate::sealed::LabeledKind;
 
     fn repr_from_fn<T>(self, f: impl FnMut(usize) -> T) -> Box<[T]> {
         (0..self.value()).map(f).collect()
@@ -457,13 +494,17 @@ impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
         Poly::trusted(storage.len())
     }
 
-    fn repr_as_slice<T>(storage: &Box<[T]>) -> &[T] {
+    #[inline(always)]
+    fn repr_as_tail<T>(storage: &Box<[T]>) -> &[T] {
         storage
     }
 
-    fn repr_as_mut_slice<T>(storage: &mut Box<[T]>) -> &mut [T] {
+    #[inline(always)]
+    fn repr_as_tail_mut<T>(storage: &mut Box<[T]>) -> &mut [T] {
         storage
     }
+
+    poly_cells!();
 
     #[allow(unsafe_code)]
     unsafe fn repr_free_cells<T>(storage: &mut core::mem::ManuallyDrop<Box<[T]>>) {

@@ -125,10 +125,74 @@ mod sealed {
     ///   `alloc`, its storage cannot be built.
     ///
     /// The impls are in `array` (static numbers) and `poly` (labeled numbers).
+    /// Whether a number is static or labeled: what a `View` of that length
+    /// holds, its [`Tail`].
     #[doc(hidden)]
-    pub trait Backing {
+    pub trait Kind {
+        /// The elements of a `View` of length `D`, in place.
+        type Tail<D: Backing, T>: ?Sized;
+    }
+
+    /// The kind of a static number. A `View` holds the inline storage: it is
+    /// sized and laid out as `[T; N]`, and a reference to it is one pointer.
+    #[doc(hidden)]
+    pub enum StaticKind {}
+
+    impl Kind for StaticKind {
+        type Tail<D: Backing, T> = D::Repr<T>;
+    }
+
+    /// The kind of a labeled number. A `View` holds `[T]`: it is unsized, and
+    /// a reference to it holds the length, the value of the number.
+    #[doc(hidden)]
+    pub enum LabeledKind {}
+
+    impl Kind for LabeledKind {
+        type Tail<D: Backing, T> = [T];
+    }
+
+    /// The elements of a `View` of length `D`, in place.
+    pub type Tail<D, T> = <<D as Backing>::Kind as Kind>::Tail<D, T>;
+
+    #[doc(hidden)]
+    pub trait Backing: Sized {
         /// The storage type. It holds exactly this many `T`.
         type Repr<T>: crate::array::Cells<T>;
+
+        /// Whether the number is static or labeled. It picks the elements of
+        /// a `View` of this length, its [`Tail`]. `Static` fixes it to
+        /// [`StaticKind`], so a generic static `View` is known to be sized.
+        type Kind: Kind;
+
+        /// Borrows the elements of `storage` as cells.
+        fn repr_as_tail<T>(storage: &Self::Repr<T>) -> &Tail<Self, T>;
+
+        /// Borrows the elements of `storage` as cells, mutably.
+        fn repr_as_tail_mut<T>(storage: &mut Self::Repr<T>) -> &mut Tail<Self, T>;
+
+        /// The cells of `dim` elements from `first`: `first` itself for a
+        /// static number, and a slice pointer of length `dim` for a labeled
+        /// one.
+        fn tail_ptr<T>(first: *const T, dim: Self) -> *const Tail<Self, T>;
+
+        /// As `tail_ptr`, mutably.
+        fn tail_ptr_mut<T>(first: *mut T, dim: Self) -> *mut Tail<Self, T>;
+
+        /// Reads back the number of elements in `cells`.
+        ///
+        /// # Safety
+        ///
+        /// `cells` must hold a number of this type of elements. From any
+        /// other cells, a labeled number could get a value that its labels do
+        /// not have.
+        #[allow(unsafe_code)]
+        unsafe fn tail_dim<T>(cells: &Tail<Self, T>) -> Self;
+
+        /// Returns the cells as a slice, in index order.
+        fn tail_as_slice<T>(cells: &Tail<Self, T>) -> &[T];
+
+        /// Returns the cells as a mutable slice, in index order.
+        fn tail_as_mut_slice<T>(cells: &mut Tail<Self, T>) -> &mut [T];
 
         /// Builds storage of this length. It calls `f` with each index in
         /// `0..value()`, in order.
@@ -145,10 +209,7 @@ mod sealed {
             self,
             dst: &mut core::mem::MaybeUninit<Self::Repr<T>>,
             f: impl FnMut(usize) -> T,
-        ) -> &mut Self::Repr<T>
-        where
-            Self: Sized,
-        {
+        ) -> &mut Self::Repr<T> {
             dst.write(self.repr_from_fn(f))
         }
 
@@ -161,12 +222,6 @@ mod sealed {
         /// value that its labels do not have.
         #[allow(unsafe_code)]
         unsafe fn repr_dim<T>(storage: &Self::Repr<T>) -> Self;
-
-        /// Returns the storage as a slice, in index order.
-        fn repr_as_slice<T>(storage: &Self::Repr<T>) -> &[T];
-
-        /// Returns the storage as a mutable slice, in index order.
-        fn repr_as_mut_slice<T>(storage: &mut Self::Repr<T>) -> &mut [T];
 
         /// Frees `storage` in place without dropping its elements, which the
         /// caller has already moved out or dropped. Storage held inline owns
@@ -188,20 +243,14 @@ mod sealed {
         ///   ones are dropped.
         /// - For a labeled number, boxed cells are kept as they are, with
         ///   their allocation.
-        fn repr_from_cells<T>(self, cells: impl crate::array::Cells<T>) -> Self::Repr<T>
-        where
-            Self: Sized,
-        {
+        fn repr_from_cells<T>(self, cells: impl crate::array::Cells<T>) -> Self::Repr<T> {
             let mut items = cells.into_items();
             self.repr_from_fn(|_| items.next().expect("one item per element"))
         }
 
         /// Builds storage of this length, with a clone of `value` in every
         /// slot.
-        fn repr_repeat<T: Clone>(self, value: T) -> Self::Repr<T>
-        where
-            Self: Sized,
-        {
+        fn repr_repeat<T: Clone>(self, value: T) -> Self::Repr<T> {
             self.repr_from_fn(|_| value.clone())
         }
 

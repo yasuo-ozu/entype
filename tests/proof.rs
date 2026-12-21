@@ -389,20 +389,20 @@ mod taking_evidence {
         let r: Array<_, usize> = range(p, len).collect();
         same_type(tail.dim(), r.dim());
         same_type(tail.dim(), n.nat_add(U1::default()));
-        assert_eq!((&*tail, &*r), (&[20, 30, 40, 50][..], &[2, 3, 4, 5][..]));
+        assert_eq!((&**tail, &**r), (&[20, 30, 40, 50][..], &[2, 3, 4, 5][..]));
         // One type, so they zip with no check.
         let pairs: Array<_, _> = tail
             .into_fixed_iter()
             .zip_exact(r.into_fixed_iter())
             .collect();
-        assert_eq!((*pairs)[3], (50, 5));
+        assert_eq!((**pairs)[3], (50, 5));
         // From the back too.
         let back: Array<_, usize> = a.fixed_iter().skip(p).copied().rev().collect();
         assert_eq!(*back, [50, 40, 30, 20]);
 
         let (head, rest) = a.split_at(p);
         same_type(head.dim(), m);
-        assert_eq!((&*head, rest.len()), (&[0, 10][..], 4));
+        assert_eq!((&**head, rest.len()), (&[0, 10][..], 4));
     }
 
     #[test]
@@ -477,7 +477,7 @@ mod taking_evidence {
                 .zip_exact(b.fixed_iter())
                 .map(|(i, &x)| (*i, x))
                 .collect();
-            assert_eq!((*pairs)[3], (3, 30));
+            assert_eq!((**pairs)[3], (3, 30));
         };
 
         // A static count.
@@ -498,7 +498,7 @@ mod taking_evidence {
         a[U4::default()] = 40;
         assert_eq!(*a, [0, 1, 2, 3, 40]);
         // Plain indices go through the slice, on purpose.
-        assert_eq!(((*a)[0], &(*a)[1..3]), (0, &[1, 2][..]));
+        assert_eq!(((**a)[0], &(**a)[1..3]), (0, &[1, 2][..]));
 
         {
             let i = entype!(1);

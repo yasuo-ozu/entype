@@ -75,8 +75,8 @@
 //! # }
 //! ```
 //!
-#![doc = "[array-fixed-iter]: crate::array::Array::fixed_iter"]
-#![doc = "[array-fixed-iter-mut]: crate::array::Array::fixed_iter_mut"]
+#![doc = "[array-fixed-iter]: crate::array::View::fixed_iter"]
+#![doc = "[array-fixed-iter-mut]: crate::array::View::fixed_iter_mut"]
 
 use crate::algebra::{
     D0, D1, D2, D3, D4, D5, D6, D7, Diff, Inc, Min, NatAdd, NatInc, NatMin, NatMul, NatSub, Prod,
@@ -418,7 +418,7 @@ pub unsafe trait FixedIterator {
     ///     let a: Array<_, _> = range(Z, n).map(|x| x * 10).collect();
     ///     if let Some(p) = i.at_most(n) {
     ///         let head: Array<_, _> = a.fixed_iter().take(p).copied().collect(); // count `i`
-    ///         assert_eq!((head.dim(), &*head), (i, &[0, 10][..]));
+    ///         assert_eq!((head.dim(), head.as_slice()), (i, &[0, 10][..]));
     ///     }
     /// }
     /// take_a_checked_prefix();
@@ -468,10 +468,10 @@ pub unsafe trait FixedIterator {
     ///     let a: Array<_, _> = range(Z, m + n).map(|x| x * 10).collect();
     ///     // `m <= m + n`, so `skip(m)` leaves `n` items: an array of length `n`.
     ///     let tail: Array<_, _> = a.fixed_iter().skip(m).copied().collect();
-    ///     assert_eq!((tail.dim(), &*tail), (n, &[20, 30, 40][..]));
+    ///     assert_eq!((tail.dim(), tail.as_slice()), (n, &[20, 30, 40][..]));
     ///     // `range(m, m + n)` counts `n` the same way, so the two zip.
     ///     let pairs: Array<_, _> = range(m, m + n).zip_exact(tail.into_fixed_iter()).collect();
-    ///     assert_eq!((*pairs)[0], (2, 20));
+    ///     assert_eq!(pairs.as_slice()[0], (2, 20));
     /// }
     /// skip_a_sum();
     /// # }
@@ -557,7 +557,7 @@ pub unsafe trait FixedIterator {
     ///
     /// let a: Array<U3, usize> = range(Z, U3::default()).collect();
     /// let v: Vec<usize> = range(Z, U3::default()).map(|i| i * 10).collect();
-    /// assert_eq!((&*a, &*v), (&[0, 1, 2][..], &[0, 10, 20][..]));
+    /// assert_eq!((a.as_slice(), &*v), (&[0, 1, 2][..], &[0, 10, 20][..]));
     /// # }
     /// ```
     ///
@@ -856,7 +856,7 @@ pub trait FromFixedIterator<T, N: Nat>: Sized {
 /// // 8 MiB, more than a thread's stack by default.
 /// type N = Static!(1048576);
 /// let big: Box<Array<N, u64>> = range(Z, N::default()).map(|i| i as u64).collect();
-/// assert_eq!((**big)[1000], 1000);
+/// assert_eq!(big.as_slice()[1000], 1000);
 /// # }
 /// ```
 #[cfg(feature = "alloc")]

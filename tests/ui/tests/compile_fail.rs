@@ -3322,14 +3322,14 @@ mod fail_array_index_by_a_plain_usize {
     }
 }
 
-/// An `ArrayMut` borrows the array mutably, as `&mut [T]` does.
+/// A `&mut View` borrows the array mutably, as `&mut [T]` does.
 #[subcrate(::entype, should_error = "E0502")]
-mod fail_array_used_while_an_array_ref_borrows_it {
+mod fail_array_used_while_a_view_borrows_it {
     use entype::algebra::{U0, U3};
     use entype::array::Array;
 
     pub fn f(a: &mut Array<U3, i32>) -> i32 {
-        let mut r = a.get_mut(..);
+        let r = a.get_mut(..);
         let x = a[U0];
         r[U0] = 1;
         x

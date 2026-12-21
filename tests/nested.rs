@@ -421,7 +421,7 @@ mod user_types {
             let buf: Array<_, u32> = range(Z, n.nat_add(k)).map(|i| i as u32 + 1).collect();
             // `n <= n + k` by the types: the head has length `n`, the lower
             // type, and the tail length `k`.
-            let (head, tail) = buf.split_at(n);
+            let (head, tail) = buf.into_split_at(n);
             same_type(head.dim(), n);
             same_type(tail.dim(), k);
             update(&mut g, &head);
@@ -437,7 +437,7 @@ mod user_types {
         let head = {
             let k = entype!(3);
             let buf: Array<_, u32> = range(Z, k.nat_add(n)).map(|i| i as u32).collect();
-            buf.split_at(n).0
+            buf.into_split_at(n).0
         };
         same_type(head.dim(), n);
         assert_eq!(*head, [0, 1]);

@@ -41,7 +41,7 @@ fn chaining_adds_the_lengths_in_the_type() {
         .into_fixed_iter()
         .zip_exact(other.into_fixed_iter())
         .collect();
-    assert_eq!((*pairs)[4], (102, 4));
+    assert_eq!((**pairs)[4], (102, 4));
 }
 
 #[test]
@@ -94,13 +94,13 @@ fn plain_indices_go_through_the_slice_on_purpose() {
 
     // `v[..]` is the slice: a `usize` or a range indexes it, checked as for a
     // slice.
-    assert_eq!((*v)[0], 0);
-    assert_eq!((*v)[4], 40);
-    assert_eq!(&(*v)[1..3], &[10, 20]);
+    assert_eq!((**v)[0], 0);
+    assert_eq!((**v)[4], 40);
+    assert_eq!(&(**v)[1..3], &[10, 20]);
     assert_eq!(&*v, &[0, 10, 20, 30, 40]);
 
-    (*v)[1] = 99;
-    (*v)[2..4].sort_unstable();
+    (**v)[1] = 99;
+    (**v)[2..4].sort_unstable();
     assert_eq!(&*v, &[0, 99, 20, 30, 40]);
 }
 
@@ -128,13 +128,13 @@ fn reverse_moves_elements_without_clone() {
 /// that index, so the slice view matches the tree's own order and layout.
 fn slice_is_the_storage<D: entype::nat::Nat>(a: &mut Array<D, u32>) {
     let n = a.len();
-    assert_eq!((**a).len(), n);
+    assert_eq!((***a).len(), n);
     for i in 0..n {
         assert!(
-            core::ptr::eq(&(**a)[i], (**a).get(i).unwrap()),
+            core::ptr::eq(&(***a)[i], (***a).get(i).unwrap()),
             "element {i} of {n}"
         );
-        assert_eq!((**a)[i], i as u32);
+        assert_eq!((***a)[i], i as u32);
     }
     // Writes through the slice are writes to the storage.
     for x in a.iter_mut() {
@@ -142,8 +142,22 @@ fn slice_is_the_storage<D: entype::nat::Nat>(a: &mut Array<D, u32>) {
     }
     a.reverse();
     for i in 0..n {
-        assert_eq!(*(**a).get(i).unwrap(), (n - 1 - i) as u32 + 1000);
+        assert_eq!(*(***a).get(i).unwrap(), (n - 1 - i) as u32 + 1000);
     }
+}
+
+/// A view of any length has the auto traits of its elements.
+#[allow(dead_code)]
+fn views_have_the_auto_traits_of_their_elements<D: Nat, T>()
+where
+    T: Send + Sync + Unpin + std::panic::UnwindSafe + std::panic::RefUnwindSafe,
+{
+    fn auto<
+        X: ?Sized + Send + Sync + Unpin + std::panic::UnwindSafe + std::panic::RefUnwindSafe,
+    >() {
+    }
+    auto::<View<D, T>>();
+    auto::<&View<D, T>>();
 }
 
 #[test]
@@ -187,13 +201,13 @@ fn an_array_works_where_a_slice_does() {
         .collect();
     assert_eq!(total(&a), 14);
     assert!(a.contains(&4));
-    assert_eq!(&(*a)[1..3], [1, 4]);
+    assert_eq!(&(**a)[1..3], [1, 4]);
     a.sort();
     assert_eq!(*a, [1, 1, 3, 4, 5]);
     a[U0] = 9;
     // `first` is the array's own, proven by `U5`: no `Option`.
     assert_eq!(*a.first(), 9);
-    assert_eq!((*a).first(), Some(&9));
+    assert_eq!((**a).first(), Some(&9));
     assert_eq!(*a.last(), 5);
 
     // Elements of zero size.
@@ -225,7 +239,7 @@ fn a_boxed_array_matches_a_collected_one() {
         assert_eq!(**one, [0, 2, 4, 6, 8]);
         let sum: Box<Array<_, usize>> = range(Z, n.nat_add(m)).map(|i| i).collect();
         assert_eq!(sum.len(), 8);
-        assert_eq!((**sum)[7], 7);
+        assert_eq!((***sum)[7], 7);
     };
 }
 
@@ -313,34 +327,35 @@ fn an_array_keeps_its_length_once() {
 fn views_borrow_the_elements_with_the_length_in_their_type() {
     let mut a: Array<U5, usize> = range(Z, U5).collect();
     {
-        let mut r = a.get_mut(..);
+        let r: &mut View<U5, usize> = &mut a;
         same_type(r.dim(), U5::default());
         r[U0] = 10;
-        // `split_at` gives two mutable views that do not overlap.
-        let (mut head, mut tail) = r.reborrow().split_at(U2);
+        // `split_at_mut` gives two mutable views that do not overlap.
+        let (head, tail) = r.split_at_mut(U2);
         head[U1] += 100;
         tail[U2] += 1000;
         same_type((head.dim(), tail.dim()), (U2::default(), U3::default()));
-        // `get` takes a part, with its length by type.
-        let mut middle = r.get_mut(span(U1, U4));
+        // `get` and `[]` take a part, with its length by type.
+        let middle = r.get_mut(span(U1, U4));
         same_type(middle.dim(), U3::default());
         middle[U0] += 1;
-        *r.get_mut(..=U0).get_mut(U0) += 1;
-        // By value, it iterates for the whole borrow.
-        for x in r.into_fixed_iter().into_iter() {
+        r[..=U0][U0] += 1;
+        // It iterates for the whole borrow.
+        for x in r.fixed_iter_mut().into_iter() {
             *x += 1;
         }
     }
     assert_eq!(*a, [12, 103, 3, 4, 1005]);
 
-    // A shared view is `Copy`, and its parts are too.
-    let r = a.get(..);
-    let (front, back) = (r.get(..U2), r.get(U2..));
+    // Parts by `[]`, of the array itself.
+    let (front, back) = (&a[..U2], &a[U2..]);
     same_type((front.dim(), back.dim()), (U2::default(), U3::default()));
-    assert_eq!((front[U1], back[U0], *r.get(U4)), (103, 3, 1005));
-    // A view iterates as a slice does, by value or through a reference.
+    assert_eq!((front[U1], back[U0], a[U4]), (103, 3, 1005));
+    assert_eq!(a[span(U1, U3)], [103, 3]);
+    // A view iterates as a slice does.
+    let r: &View<U5, usize> = &a;
     let mut by_ref = 0;
-    for x in &r {
+    for x in r {
         by_ref += x;
     }
     assert_eq!(by_ref, r.into_iter().sum::<usize>());
@@ -350,37 +365,62 @@ fn views_borrow_the_elements_with_the_length_in_their_type() {
 
     let mut c: Array<U3, i32> = [1, 2, 3].into();
     {
-        let mut m = c.get_mut(..);
+        let m: &mut View<U3, i32> = &mut c;
         *m.first_mut() += 10;
         *m.last_mut() += 30;
         assert_eq!((*m.first(), *m.last()), (11, 33));
     }
     assert_eq!(*c, [11, 2, 33]);
 
-    // A static length is not stored: a view is one pointer.
+    // A static length is not stored: a view of it is one pointer. A labeled
+    // one is a pointer and the length.
     assert_eq!(
-        core::mem::size_of::<ArrayRef<'_, U5, u64>>(),
+        core::mem::size_of::<&View<U5, u64>>(),
         core::mem::size_of::<*const u64>()
     );
     assert_eq!(
-        core::mem::size_of::<ArrayMut<'_, U5, u64>>(),
+        core::mem::size_of::<&mut View<U5, u64>>(),
         core::mem::size_of::<*mut u64>()
     );
 
-    // A labeled length splits as `Array::split_at` does.
+    // A labeled length splits too, as `Array::into_split_at` does.
     let m = entype!(2);
     let n = entype!(3);
     let mut b: Array<_, i32> = range(Z, m + n).map(|i| i as i32).collect();
-    let (head, tail) = b.get(..).split_at(m);
+    fn size_of_ref<V: ?Sized>(_: &V) -> usize {
+        core::mem::size_of::<&V>()
+    }
+    assert_eq!(
+        size_of_ref::<View<_, i32>>(&b),
+        core::mem::size_of::<&[i32]>()
+    );
+    let (head, tail) = b.split_at(m);
     same_type((head.dim(), tail.dim()), (m, n));
     let doubled: Array<_, i32> = tail.fixed_iter().map(|x| x * 2).collect();
     assert_eq!(*doubled, [4, 6, 8]);
-    same_type(b.get(m..).dim(), n);
-    for x in &mut b.get_mut(..) {
+    same_type(b[m..].dim(), n);
+    for x in &mut *b {
         *x = -*x;
     }
     assert_eq!(*b, [0, -1, -2, -3, -4]);
-    assert_eq!(format!("{:?}", b.get(..)), "[0, -1, -2, -3, -4]");
+    assert_eq!(format!("{:?}", &b[..]), "[0, -1, -2, -3, -4]");
+}
+
+#[test]
+fn a_static_view_is_a_value() {
+    let a: Array<U5, String> = range(Z, U5).map(|i| i.to_string()).collect();
+    // `split_at` on a borrowed array borrows the parts.
+    let r = &a;
+    let (head, tail) = r.split_at(U2);
+    same_type(head.dim(), U2);
+    assert_eq!(tail.as_slice()[0], "2");
+    // A static part is sized: it clones, and moves into an `Array`.
+    let part: Array<U3, String> = a[span(U1, U4)].clone().into();
+    assert_eq!(*part, ["1", "2", "3"]);
+    // With `Copy` elements, it is `Copy`.
+    let b: Array<U4, u32> = [1, 2, 3, 4].into();
+    let copied: View<U2, u32> = b[U2..];
+    assert_eq!(*Array::from(copied), [3, 4]);
 }
 
 /// Counts drops, to check what `IntoIter` drops.

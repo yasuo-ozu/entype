@@ -20,14 +20,14 @@
 //! let b: Array<U4, i32> = a.push(30);
 //! let (rest, last) = b.pop(); // `rest` has length U3 again
 //! assert_eq!(last, 30);
-//! let (front, back) = rest.split_at(U1::default()); // lengths U1 and U2
+//! let (front, back) = rest.into_split_at(U1::default()); // lengths U1 and U2
 //! assert_eq!(back[U1], 20);
 //! assert_eq!(front.append(back), a);
 //! # }
 //! ```
 //!
 //! An array whose length is a labeled number is stored in a `Box<[T]>`. Like
-//! every array, it derefs to a slice:
+//! every array, it derefs to a [`View`], and that to a slice:
 //!
 //! ```
 //! # #[cfg(all(feature = "alloc", feature = "macros"))] {
@@ -42,8 +42,8 @@
 //!     let squares: Array<_, _> = range(Z, n).map(|i| i * i).collect();
 //!     let doubled: Array<_, _> = squares.clone().into_fixed_iter().map(|x| x * 2).collect();
 //!     let pairs: Array<_, _> = squares.into_fixed_iter().zip_exact(doubled.into_fixed_iter()).collect();
-//!     assert_eq!((*pairs)[1..3].len(), 2);
-//!     (*pairs)[len - 1]
+//!     assert_eq!(pairs.as_slice()[1..3].len(), 2);
+//!     pairs.as_slice()[len - 1]
 //! }
 //! assert_eq!(last_pair(4), (9, 18));
 //! # }
@@ -67,7 +67,7 @@ use core::mem::MaybeUninit;
 #[cfg(not(feature = "alloc"))]
 pub use storage::Unallocated;
 pub use storage::{Cells, Empty, Halves, Repr, Snoc, StaticCells};
-pub use view::{ArrayIndex, ArrayMut, ArrayRef, Iter, IterMut, Span, span};
+pub use view::{ArrayIndex, Iter, IterMut, Span, View, span};
 
 /// A sequence of exactly `D` elements of `T`.
 ///
@@ -156,48 +156,6 @@ impl<D: Nat, T> Array<D, T> {
         }
     }
 
-    /// Iterates over the elements by reference, as a [`FixedIterator`] of
-    /// count `D`.
-    ///
-    /// [`FixedIterator`]: crate::iter::FixedIterator
-    pub fn fixed_iter(&self) -> Iter<'_, D, T> {
-        self.get(..).fixed_iter()
-    }
-
-    /// Iterates over the elements by mutable reference, as a
-    /// [`FixedIterator`] of count `D`.
-    ///
-    /// [`FixedIterator`]: crate::iter::FixedIterator
-    pub fn fixed_iter_mut(&mut self) -> IterMut<'_, D, T> {
-        self.get_mut(..).into_fixed_iter()
-    }
-
-    /// Returns an element or a part, with no check at run time: what `index`
-    /// gives. `array.get(..)` borrows all the elements, as an [`ArrayRef`].
-    /// See [`ArrayIndex`].
-    #[allow(unsafe_code)]
-    pub fn get<I: ArrayIndex<D, T>>(&self, index: I) -> I::Output<'_> {
-        let cells: &[T] = self;
-        // SAFETY: `cells` holds the array's `D` elements, and the view
-        // borrows the array for as long as what `get` gives lives.
-        let view = unsafe { ArrayRef::from_raw_parts(cells.as_ptr(), self.dim()) };
-        view.get(index)
-    }
-
-    /// Returns an element or a part, mutably, with no check at run time:
-    /// what `index` gives. `array.get_mut(..)` borrows all the elements, as an
-    /// [`ArrayMut`]. See [`ArrayIndex`].
-    #[allow(unsafe_code)]
-    pub fn get_mut<I: ArrayIndex<D, T>>(&mut self, index: I) -> I::OutputMut<'_> {
-        let dim = self.dim();
-        let cells: &mut [T] = self;
-        // SAFETY: `cells` holds the array's `D` elements, and the view
-        // borrows the array mutably for as long as what `get_mut` gives
-        // lives.
-        let view = unsafe { ArrayMut::from_raw_parts(cells.as_mut_ptr(), dim) };
-        index.get_mut(view)
-    }
-
     /// Returns the length, as a number of type `D`.
     #[allow(unsafe_code)]
     #[inline(always)]
@@ -251,52 +209,6 @@ impl<D: Nat, T> Array<D, T> {
     {
         self.into_fixed_iter().chain(other).collect()
     }
-
-    /// Borrows the first element.
-    ///
-    /// Like [`pop`](Self::pop), it compiles only where the types prove
-    /// `D >= 1`. So it returns `&T`, not an `Option`. It hides the slice
-    /// method `first`. You can still call that as `(*a).first()`.
-    pub fn first(&self) -> &T
-    where
-        D: NatSub<U1>,
-    {
-        self.get(..).first()
-    }
-
-    /// Mutably borrows the first element.
-    ///
-    /// Like [`first`](Self::first), it compiles only where the types prove
-    /// `D >= 1`.
-    pub fn first_mut(&mut self) -> &mut T
-    where
-        D: NatSub<U1>,
-    {
-        self.get_mut(..).into_first()
-    }
-
-    /// Borrows the last element.
-    ///
-    /// Like [`first`](Self::first), it compiles only where the types prove
-    /// `D >= 1`. It hides the slice method `last`. You can still call that as
-    /// `(*a).last()`.
-    pub fn last(&self) -> &T
-    where
-        D: NatSub<U1>,
-    {
-        self.get(..).last()
-    }
-
-    /// Mutably borrows the last element.
-    ///
-    /// Like [`first`](Self::first), it compiles only where the types prove
-    /// `D >= 1`.
-    pub fn last_mut(&mut self) -> &mut T
-    where
-        D: NatSub<U1>,
-    {
-        self.get_mut(..).into_last()
-    }
 }
 
 impl<D: Nat, T> Array<D, T> {
@@ -323,9 +235,9 @@ impl<D: Nat, T> Array<D, T> {
     /// use entype::iter::{FixedIterator, range};
     ///
     /// let v: Array<U5, usize> = range(Z, U5).collect();
-    /// let (head, tail) = v.split_at(U2);
+    /// let (head, tail) = v.into_split_at(U2);
     /// let (_, _): (Array<U2, usize>, Array<U3, usize>) = (head, tail);
-    /// assert_eq!((&*head, &*tail), (&[0, 1][..], &[2, 3, 4][..]));
+    /// assert_eq!((head.as_slice(), tail.as_slice()), (&[0, 1][..], &[2, 3, 4][..]));
     ///
     /// #[entype]
     /// fn split(x: usize, y: usize) -> usize {
@@ -333,9 +245,9 @@ impl<D: Nat, T> Array<D, T> {
     ///     let n = entype!(y);
     ///     // The types show `m <= m + n`, so the parts are `m` and `n` long.
     ///     let a: Array<_, usize> = range(Z, m + n).collect();
-    ///     let (head, tail) = a.split_at(m);
+    ///     let (head, tail) = a.into_split_at(m);
     ///     assert_eq!((head.dim(), tail.dim()), (m, n));
-    ///     (*tail)[0]
+    ///     tail.as_slice()[0]
     /// }
     /// assert_eq!(split(2, 3), 2);
     /// # }
@@ -343,7 +255,7 @@ impl<D: Nat, T> Array<D, T> {
     #[allow(clippy::type_complexity)]
     // The parts' lengths are parameters, as in `append`.
     #[allow(unsafe_code)]
-    pub fn split_at<P, N, R>(self, i: P) -> (Array<N, T>, Array<R, T>)
+    pub fn into_split_at<P, N, R>(self, i: P) -> (Array<N, T>, Array<R, T>)
     where
         D: NatInc + NatSub<N, Output = R>,
         P: Within<U0, Inc<D>> + crate::proof::Evidence<N = N>,
@@ -390,7 +302,7 @@ impl<D: Nat, T: Hash> Hash for Array<D, T> {
 
 impl<D: Nat, T: Debug> Debug for Array<D, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Debug::fmt(&self.get(..), f)
+        Debug::fmt(&**self, f)
     }
 }
 
@@ -489,56 +401,31 @@ impl<D: Static, T> Array<D, T> {
     }
 }
 
-/// Gives the elements as a slice, in index order, for any length.
+/// Gives the elements in place, as a [`View`] of length `D`, which derefs in
+/// turn to a slice.
 ///
-/// A static array stores its elements inline, laid out as `[T; N]`. A labeled
-/// one stores them in its `Box<[T]>`. Either way, the elements sit next to
-/// each other in memory. So slice methods work on an array, and a `&[T]`
-/// parameter takes `&array`.
+/// A static array stores its elements inline, laid out as `[T; N]`, and its
+/// `View` is sized. A labeled one stores them in its `Box<[T]>`, and its
+/// `View` is unsized, as `[T]` is. Either way, the elements sit next to each
+/// other in memory. So slice methods work on an array, and a `&[T]` parameter
+/// takes `&array`.
+///
+/// Indexing goes through the `View` too: by evidence that the index is less
+/// than `D`, or by a part, with no check at run time. See [`ArrayIndex`].
 impl<D: Nat, T> core::ops::Deref for Array<D, T> {
-    type Target = [T];
+    type Target = View<D, T>;
 
     #[inline(always)]
-    fn deref(&self) -> &[T] {
-        D::repr_as_slice(&self.storage)
+    fn deref(&self) -> &View<D, T> {
+        View::from_tail(D::repr_as_tail(&self.storage))
     }
 }
 
-/// Gives the elements as a mutable slice, in index order.
+/// Gives the elements in place, as a mutable [`View`].
 impl<D: Nat, T> core::ops::DerefMut for Array<D, T> {
     #[inline(always)]
-    fn deref_mut(&mut self) -> &mut [T] {
-        D::repr_as_mut_slice(&mut self.storage)
-    }
-}
-
-/// Indexes the array by evidence that the index is less than `D`, a
-/// [`Within<U0, D>`]: a proof [`InRange`](crate::proof::InRange), or a number
-/// whose type is less than `D`. There is no check at run time.
-// Zero cost: one load, with no bounds check. `tests/zero_cost.rs` checks
-// indexing by a static number and by proofs.
-impl<D, T, P> core::ops::Index<P> for Array<D, T>
-where
-    D: Nat,
-    P: Within<U0, D>,
-{
-    type Output = T;
-
-    #[inline(always)]
-    fn index(&self, index: P) -> &T {
-        self.get(index)
-    }
-}
-
-// Zero cost, as for `Index`.
-impl<D, T, P> core::ops::IndexMut<P> for Array<D, T>
-where
-    D: Nat,
-    P: Within<U0, D>,
-{
-    #[inline(always)]
-    fn index_mut(&mut self, index: P) -> &mut T {
-        self.get_mut(index)
+    fn deref_mut(&mut self) -> &mut View<D, T> {
+        View::from_tail_mut(D::repr_as_tail_mut(&mut self.storage))
     }
 }
 
@@ -594,7 +481,7 @@ impl<D: Nat, T> IntoIter<D, T> {
     /// storage held inline moves with the iterator.
     #[inline(always)]
     fn base(&mut self) -> *mut T {
-        D::repr_as_mut_slice(&mut self.storage).as_mut_ptr()
+        D::tail_as_mut_slice(D::repr_as_tail_mut(&mut self.storage)).as_mut_ptr()
     }
 }
 
@@ -691,7 +578,7 @@ impl<D: Nat, T> IntoFixedIterator for Array<D, T> {
     }
 }
 
-/// Iterates over the elements by reference, as [`Array::fixed_iter`] does.
+/// Iterates over the elements by reference, as [`View::fixed_iter`] does.
 impl<'a, D: Nat, T> IntoFixedIterator for &'a Array<D, T> {
     type Item = &'a T;
     type COUNT = D;
@@ -704,7 +591,7 @@ impl<'a, D: Nat, T> IntoFixedIterator for &'a Array<D, T> {
 }
 
 /// Iterates over the elements by mutable reference, as
-/// [`Array::fixed_iter_mut`] does.
+/// [`View::fixed_iter_mut`] does.
 impl<'a, D: Nat, T> IntoFixedIterator for &'a mut Array<D, T> {
     type Item = &'a mut T;
     type COUNT = D;
@@ -872,7 +759,7 @@ mod tests {
     #[test]
     fn split_at_recombines() {
         let v = Array::<U5, i32>::build(<U5>::default(), |i| i as i32);
-        let (head, tail) = v.split_at(U2::default());
+        let (head, tail) = v.into_split_at(U2::default());
         same_type(head, Array::<U2, i32>::build(<U2>::default(), |_| 0));
         same_type(tail, Array::<U3, i32>::build(<U3>::default(), |_| 0));
         assert_eq!(head.iter().copied().collect::<Vec<_>>(), vec![0, 1]);
@@ -884,11 +771,11 @@ mod tests {
     #[test]
     fn split_at_zero_and_full() {
         let v = Array::<U3, i32>::build(<U3>::default(), |i| i as i32);
-        let (head, tail) = v.split_at(U0::default());
+        let (head, tail) = v.into_split_at(U0::default());
         assert!(head.is_empty());
         assert_eq!(tail, v);
 
-        let (head, tail) = v.split_at(U3::default());
+        let (head, tail) = v.into_split_at(U3::default());
         assert_eq!(head, v);
         assert!(tail.is_empty());
     }

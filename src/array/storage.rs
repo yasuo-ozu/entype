@@ -589,6 +589,7 @@ fn assert_same_len<T>(a: &[T], b: &[T]) {
 
 impl crate::sealed::Backing for Z {
     type Repr<T> = Empty<T>;
+    type Kind = crate::sealed::StaticKind;
 
     fn repr_from_fn<T>(self, _: impl FnMut(usize) -> T) -> Empty<T> {
         Empty([])
@@ -599,11 +600,39 @@ impl crate::sealed::Backing for Z {
         Z
     }
 
-    fn repr_as_slice<T>(_: &Empty<T>) -> &[T] {
+    #[inline(always)]
+    fn repr_as_tail<T>(storage: &Empty<T>) -> &Empty<T> {
+        storage
+    }
+
+    #[inline(always)]
+    fn repr_as_tail_mut<T>(storage: &mut Empty<T>) -> &mut Empty<T> {
+        storage
+    }
+
+    #[inline(always)]
+    fn tail_ptr<T>(first: *const T, _: Self) -> *const Empty<T> {
+        first.cast()
+    }
+
+    #[inline(always)]
+    fn tail_ptr_mut<T>(first: *mut T, _: Self) -> *mut Empty<T> {
+        first.cast()
+    }
+
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    unsafe fn tail_dim<T>(_: &Empty<T>) -> Self {
+        Z
+    }
+
+    #[inline(always)]
+    fn tail_as_slice<T>(_: &Empty<T>) -> &[T] {
         &[]
     }
 
-    fn repr_as_mut_slice<T>(_: &mut Empty<T>) -> &mut [T] {
+    #[inline(always)]
+    fn tail_as_mut_slice<T>(_: &mut Empty<T>) -> &mut [T] {
         &mut []
     }
 }
@@ -677,6 +706,33 @@ macro_rules! digit_lengths {
         // trait, and rustc would then not see `Self::Repr` through the impl.
         impl<N: Static> crate::sealed::Backing for $digit<N> {
             type Repr<T> = snocs!(Halves<Halves<Halves<N::Repr<T>>>>; $($extra)*);
+            type Kind = crate::sealed::StaticKind;
+
+            #[inline(always)]
+            fn repr_as_tail<T>(storage: &Self::Repr<T>) -> &crate::sealed::Tail<Self, T> {
+                storage
+            }
+
+            #[inline(always)]
+            fn repr_as_tail_mut<T>(storage: &mut Self::Repr<T>) -> &mut crate::sealed::Tail<Self, T> {
+                storage
+            }
+
+            #[inline(always)]
+            fn tail_ptr<T>(first: *const T, _: Self) -> *const crate::sealed::Tail<Self, T> {
+                first.cast()
+            }
+
+            #[inline(always)]
+            fn tail_ptr_mut<T>(first: *mut T, _: Self) -> *mut crate::sealed::Tail<Self, T> {
+                first.cast()
+            }
+
+            #[allow(unsafe_code)]
+            #[inline(always)]
+            unsafe fn tail_dim<T>(_: &crate::sealed::Tail<Self, T>) -> Self {
+                Self::default()
+            }
 
             fn repr_from_fn<T>(self, mut f: impl FnMut(usize) -> T) -> Self::Repr<T> {
                 // Fails to build if the length does not fit in a `usize`.
@@ -711,7 +767,7 @@ macro_rules! digit_lengths {
                 dst: &mut MaybeUninit<Self::Repr<T>>,
                 f: impl FnMut(usize) -> T,
             ) -> &mut Self::Repr<T> {
-                // SAFETY: as for `repr_as_slice`, this storage has the layout
+                // SAFETY: as for `tail_as_slice`, this storage has the layout
                 // of `[T; LEN]`, `LEN` being `8 * N::USIZE + k`, so its `LEN`
                 // slots are in `dst`, and writing every one of them initializes
                 // it.
@@ -723,7 +779,7 @@ macro_rules! digit_lengths {
 
             #[allow(unsafe_code)]
             #[inline(always)]
-            fn repr_as_slice<T>(storage: &Self::Repr<T>) -> &[T] {
+            fn tail_as_slice<T>(storage: &crate::sealed::Tail<Self, T>) -> &[T] {
                 // SAFETY: `Static` is sealed, so `N` is `Z` or a digit, and no
                 // other crate can implement `Backing` for them: this storage is
                 // built only from `Empty`, `Halves` and `Snoc`. Those are
@@ -743,8 +799,8 @@ macro_rules! digit_lengths {
 
             #[allow(unsafe_code)]
             #[inline(always)]
-            fn repr_as_mut_slice<T>(storage: &mut Self::Repr<T>) -> &mut [T] {
-                // SAFETY: as for `repr_as_slice`, through a unique borrow.
+            fn tail_as_mut_slice<T>(storage: &mut crate::sealed::Tail<Self, T>) -> &mut [T] {
+                // SAFETY: as for `tail_as_slice`, through a unique borrow.
                 unsafe {
                     core::slice::from_raw_parts_mut(
                         (storage as *mut Self::Repr<T>).cast::<T>(),

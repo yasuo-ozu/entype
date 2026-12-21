@@ -28,7 +28,7 @@ impl<M, N> Table<M, N> {
 
     /// The sum of `xs`, the last running sum: `sums` is one longer.
     fn total(&self) -> u64 {
-        (*self.sums)[self.sums.len() - 1]
+        (**self.sums)[self.sums.len() - 1]
     }
 }
 

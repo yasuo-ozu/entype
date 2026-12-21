@@ -1,151 +1,181 @@
-//! Borrowed arrays, [`ArrayRef`] and [`ArrayMut`], what indexes them, and the
-//! iterators over their elements. None of this needs an allocator: a view is
-//! a pointer and the number of its length.
+//! [`View`], the elements of an array in place, what indexes it, and the
+//! iterators over its elements. None of this needs an allocator: a `&View` is
+//! a pointer, and for a labeled length the length too.
 
 use crate::algebra::{Inc, NatInc, NatSub, U0, U1};
+use crate::array::{Array, Cells, Repr};
 use crate::iter::{Counted, DoubleEndedFixedIterator, FixedIterator, IntoFixedIterator};
-use crate::nat::Nat;
+use crate::nat::{Nat, Static};
 use crate::proof::{Evidence, Side, Within};
 use core::fmt::{self, Debug};
 use core::marker::PhantomData;
+use core::panic::{RefUnwindSafe, UnwindSafe};
+
+use crate::sealed::Tail;
 
 // ---------------------------------------------------------------------------
-// The views
+// The view
 // ---------------------------------------------------------------------------
 
-/// `D` elements of `T` borrowed for `'r`, as `&'r [T]` borrows a slice. The
-/// length is in the type, so for a static `D` this is one pointer.
+/// `D` elements of `T` in a row, in place: what an [`Array`] derefs to, and
+/// what [`get`](Self::get) gives for a part. It is borrowed as `&View<D, T>`,
+/// as a slice is borrowed as `&[T]`.
 ///
-/// `array.get(..)` makes one, from an [`Array`]. It derefs to a slice, takes evidence
-/// with `[]`, and [`get`](Self::get) takes evidence or a range.
+/// For a static `D` it is sized, laid out as `[T; D]`, and a `&View` is one
+/// pointer. For a labeled `D` it is unsized, laid out as `[T]`, and a `&View`
+/// is a pointer and the length, the value of `D`.
+///
+/// It derefs to a slice, takes evidence with `[]`, and [`get`](Self::get)
+/// takes evidence or a part.
 ///
 /// ```
 /// # #[cfg(feature = "alloc")] {
 /// use entype::algebra::{U0, U1, U2, U3, U5, Z};
-/// use entype::array::{Array, span};
+/// use entype::array::{Array, View, span};
 /// use entype::iter::{FixedIterator, range};
 ///
 /// let a: Array<U5, usize> = range(Z, U5).collect();
-/// let r = a.get(..);
-/// assert_eq!(r[U1], 1); // the types show `1 < 5`: no bounds check
-/// let tail = r.get(U2..); // an `ArrayRef` of length `5 - 2`
-/// assert_eq!((*tail.get(U0), tail.dim()), (2, U3));
-/// assert_eq!(*r.get(span(U1, U3)), [1, 2]);
+/// assert_eq!(a[U1], 1); // the types show `1 < 5`: no bounds check
+/// let tail: &View<U3, usize> = &a[U2..]; // a part of length `5 - 2`
+/// assert_eq!((tail[U0], tail.dim()), (2, U3));
+/// assert_eq!(a[span(U1, U3)], [1, 2]);
 /// # }
 /// ```
 #[doc = "[`Array`]: crate::array::Array"]
-pub struct ArrayRef<'r, D: Nat, T> {
-    ptr: *const T,
-    dim: D,
-    borrow: PhantomData<&'r T>,
+#[repr(transparent)]
+pub struct View<D: Nat, T> {
+    cells: Tail<D, T>,
 }
 
-/// `D` elements of `T` borrowed mutably for `'r`, as `&'r mut [T]` borrows a
-/// slice. The length is in the type, so for a static `D` this is one
-/// pointer.
-///
-/// `array.get_mut(..)` makes one, from an [`Array`]. It derefs to a mutable slice, takes
-/// evidence with `[]`, and [`get`](Self::get) takes evidence or a range.
-///
-/// ```
-/// # #[cfg(feature = "alloc")] {
-/// use entype::algebra::{U0, U2, U5, Z};
-/// use entype::array::Array;
-/// use entype::iter::{FixedIterator, range};
-///
-/// let mut a: Array<U5, usize> = range(Z, U5).collect();
-/// let (mut head, mut tail) = a.get_mut(..).split_at(U2);
-/// head[U0] = 10;
-/// *tail.get_mut(U2) += 100;
-/// tail.get_mut(..U2)[U0] = 0;
-/// assert_eq!(*a, [10, 1, 0, 3, 104]);
-/// # }
-/// ```
-#[doc = "[`Array`]: crate::array::Array"]
-pub struct ArrayMut<'r, D: Nat, T> {
-    ptr: *mut T,
-    dim: D,
-    borrow: PhantomData<&'r mut T>,
-}
-
-// SAFETY: an `ArrayRef` is a `&'r [T]` with its length in `D`, and an
-// `ArrayMut` a `&'r mut [T]`, so they can go to another thread, or be shared
-// with one, when those slices and `D` can.
+// SAFETY: a `View` holds `D` elements of `T` and nothing else, as `[T]` does.
+// `D` is only a type here, and `dim` makes one from the length: a number holds
+// a `usize` at most, and none is tied to a thread.
 #[allow(unsafe_code)]
-unsafe impl<D: Nat + Send, T: Sync> Send for ArrayRef<'_, D, T> {}
+unsafe impl<D: Nat, T: Send> Send for View<D, T> {}
 // SAFETY: as above.
 #[allow(unsafe_code)]
-unsafe impl<D: Nat + Sync, T: Sync> Sync for ArrayRef<'_, D, T> {}
-// SAFETY: as above.
-#[allow(unsafe_code)]
-unsafe impl<D: Nat + Send, T: Send> Send for ArrayMut<'_, D, T> {}
-// SAFETY: as above.
-#[allow(unsafe_code)]
-unsafe impl<D: Nat + Sync, T: Sync> Sync for ArrayMut<'_, D, T> {}
+unsafe impl<D: Nat, T: Sync> Sync for View<D, T> {}
+// The other auto traits likewise follow `T`. For a generic `D`, the compiler
+// cannot see through the cells' type to find them.
+impl<D: Nat, T: Unpin> Unpin for View<D, T> {}
+impl<D: Nat, T: UnwindSafe> UnwindSafe for View<D, T> {}
+impl<D: Nat, T: RefUnwindSafe> RefUnwindSafe for View<D, T> {}
 
-impl<D: Nat, T> Clone for ArrayRef<'_, D, T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<D: Nat, T> Copy for ArrayRef<'_, D, T> {}
-
-impl<'r, D: Nat, T> ArrayRef<'r, D, T> {
-    /// # Safety
-    ///
-    /// For `'r`, `ptr` points to `dim` elements of `T` in a row, which nothing
-    /// writes, as for [`core::slice::from_raw_parts`].
+impl<D: Nat, T> View<D, T> {
+    /// The view of `cells`.
     #[allow(unsafe_code)]
     #[inline(always)]
-    pub(crate) unsafe fn from_raw_parts(ptr: *const T, dim: D) -> Self {
-        ArrayRef {
-            ptr,
-            dim,
-            borrow: PhantomData,
-        }
+    pub(crate) fn from_tail(cells: &Tail<D, T>) -> &Self {
+        // SAFETY: `View` is `repr(transparent)` over its cells.
+        unsafe { &*(cells as *const Tail<D, T> as *const Self) }
+    }
+
+    /// The view of `cells`, mutably.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub(crate) fn from_tail_mut(cells: &mut Tail<D, T>) -> &mut Self {
+        // SAFETY: as for `from_tail`.
+        unsafe { &mut *(cells as *mut Tail<D, T> as *mut Self) }
+    }
+
+    /// # Safety
+    ///
+    /// For `'r`, `first` points to `dim` elements of `T` in a row, which
+    /// nothing writes, as for [`core::slice::from_raw_parts`].
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub(crate) unsafe fn from_raw_parts<'r>(first: *const T, dim: D) -> &'r Self {
+        // SAFETY: the caller's promise, and `View` is `repr(transparent)`
+        // over the cells that `tail_ptr` points to.
+        unsafe { &*(D::tail_ptr(first, dim) as *const Self) }
+    }
+
+    /// # Safety
+    ///
+    /// For `'r`, `first` points to `dim` elements of `T` in a row, which
+    /// nothing else reads or writes, as for
+    /// [`core::slice::from_raw_parts_mut`].
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub(crate) unsafe fn from_raw_parts_mut<'r>(first: *mut T, dim: D) -> &'r mut Self {
+        // SAFETY: as for `from_raw_parts`.
+        unsafe { &mut *(D::tail_ptr_mut(first, dim) as *mut Self) }
     }
 
     /// Returns the length, as a number of type `D`.
-    pub fn dim(&self) -> D {
-        self.dim
-    }
-
-    /// Returns an element or a part, borrowed for all of `'r`: what `index`
-    /// gives. See [`ArrayIndex`].
-    pub fn get<I: ArrayIndex<D, T>>(&self, index: I) -> I::Output<'r> {
-        index.get(*self)
-    }
-
-    /// The first element, borrowed for all of `'r`. As for
-    /// [`Array::first`](crate::array::Array::first), it compiles only where the types prove `D >= 1`, so
-    /// there is no check at run time.
     #[allow(unsafe_code)]
-    pub fn first(&self) -> &'r T
+    #[inline(always)]
+    pub fn dim(&self) -> D {
+        // SAFETY: every view is made for a number of type `D` (see
+        // `from_raw_parts` and `Array`'s `Deref`).
+        unsafe { D::tail_dim(&self.cells) }
+    }
+
+    /// Returns an element or a part, with no check at run time: what `index`
+    /// gives. See [`ArrayIndex`].
+    #[inline(always)]
+    pub fn get<I: ArrayIndex<D, T>>(&self, index: I) -> &I::Output {
+        index.get(self)
+    }
+
+    /// Returns an element or a part, mutably, with no check at run time:
+    /// what `index` gives. See [`ArrayIndex`].
+    #[inline(always)]
+    pub fn get_mut<I: ArrayIndex<D, T>>(&mut self, index: I) -> &mut I::Output {
+        index.get_mut(self)
+    }
+
+    /// Borrows the first element.
+    ///
+    /// It compiles only where the types prove `D >= 1`. So it returns `&T`,
+    /// not an `Option`, and there is no check at run time. It hides the slice
+    /// method `first`. You can still call that as `a.as_slice().first()`.
+    #[allow(unsafe_code)]
+    pub fn first(&self) -> &T
     where
         D: NatSub<U1>,
     {
         // SAFETY: the types prove `D >= 1`, so element 0 is there.
-        unsafe { self.cells().get_unchecked(0) }
+        unsafe { self.as_slice().get_unchecked(0) }
     }
 
-    /// The last element, borrowed for all of `'r`. See
-    /// [`first`](Self::first).
+    /// Mutably borrows the first element. See [`first`](Self::first).
     #[allow(unsafe_code)]
-    pub fn last(&self) -> &'r T
+    pub fn first_mut(&mut self) -> &mut T
     where
         D: NatSub<U1>,
     {
-        let cells = self.cells();
+        // SAFETY: as for `first`.
+        unsafe { self.as_mut_slice().get_unchecked_mut(0) }
+    }
+
+    /// Borrows the last element. See [`first`](Self::first).
+    #[allow(unsafe_code)]
+    pub fn last(&self) -> &T
+    where
+        D: NatSub<U1>,
+    {
+        let cells = self.as_slice();
         // SAFETY: the types prove `D >= 1`, so element `D - 1` is there.
         unsafe { cells.get_unchecked(cells.len().wrapping_sub(1)) }
     }
 
+    /// Mutably borrows the last element. See [`first`](Self::first).
+    #[allow(unsafe_code)]
+    pub fn last_mut(&mut self) -> &mut T
+    where
+        D: NatSub<U1>,
+    {
+        let cells = self.as_mut_slice();
+        let last = cells.len().wrapping_sub(1);
+        // SAFETY: as for `last`.
+        unsafe { cells.get_unchecked_mut(last) }
+    }
+
     /// Splits this into the first `i` elements and the rest. `i` must be
-    /// evidence that it is at most `D`, as for
-    /// `Array::split_at`.
+    /// evidence that it is at most `D`, as for `Array::into_split_at`.
     #[allow(clippy::type_complexity)]
-    pub fn split_at<P, N, R>(self, i: P) -> (ArrayRef<'r, N, T>, ArrayRef<'r, R, T>)
+    pub fn split_at<P, N, R>(&self, i: P) -> (&View<N, T>, &View<R, T>)
     where
         D: NatInc + NatSub<N, Output = R>,
         P: Within<U0, Inc<D>> + Evidence<N = N>,
@@ -155,291 +185,157 @@ impl<'r, D: Nat, T> ArrayRef<'r, D, T> {
         (self.get(..i), self.get(i..))
     }
 
-    /// Iterates over the elements by reference, as
-    /// `Array::fixed_iter` does.
-    #[allow(unsafe_code)]
-    pub fn fixed_iter(&self) -> Iter<'r, D, T> {
-        let cells: &'r [T] = self.cells();
-        // SAFETY: the slice has the `D` elements.
-        unsafe { Iter::new(cells, self.dim) }
-    }
-
-    /// The elements, borrowed for all of `'r`.
-    #[allow(unsafe_code)]
-    #[inline(always)]
-    fn cells(&self) -> &'r [T] {
-        // SAFETY: `ptr` points to `D` elements that this borrows for `'r`.
-        unsafe { core::slice::from_raw_parts(self.ptr, self.dim.value()) }
-    }
-}
-
-impl<'r, D: Nat, T> ArrayMut<'r, D, T> {
-    /// # Safety
-    ///
-    /// For `'r`, `ptr` points to `dim` elements of `T` in a row, which nothing
-    /// else reads or writes, as for [`core::slice::from_raw_parts_mut`].
-    #[allow(unsafe_code)]
-    #[inline(always)]
-    pub(crate) unsafe fn from_raw_parts(ptr: *mut T, dim: D) -> Self {
-        ArrayMut {
-            ptr,
-            dim,
-            borrow: PhantomData,
-        }
-    }
-
-    /// Returns the length, as a number of type `D`.
-    pub fn dim(&self) -> D {
-        self.dim
-    }
-
-    /// Borrows the same elements again, for a shorter time, as `&mut *r` does
-    /// for a `&mut [T]`.
-    #[allow(unsafe_code)]
-    pub fn reborrow(&mut self) -> ArrayMut<'_, D, T> {
-        // SAFETY: the result borrows `self` mutably, so while it lives, the
-        // elements are its alone.
-        unsafe { ArrayMut::from_raw_parts(self.ptr, self.dim) }
-    }
-
-    /// Borrows the same elements, shared, for a shorter time.
-    #[allow(unsafe_code)]
-    pub fn as_array_ref(&self) -> ArrayRef<'_, D, T> {
-        // SAFETY: the result borrows `self`, so nothing writes the elements
-        // while it lives.
-        unsafe { ArrayRef::from_raw_parts(self.ptr, self.dim) }
-    }
-
-    /// Returns an element or a part: what `index` gives. See
-    /// [`ArrayIndex`].
-    pub fn get<I: ArrayIndex<D, T>>(&self, index: I) -> I::Output<'_> {
-        index.get(self.as_array_ref())
-    }
-
-    /// Returns an element or a part, mutably: what `index` gives. See
-    /// [`ArrayIndex`].
-    pub fn get_mut<I: ArrayIndex<D, T>>(&mut self, index: I) -> I::OutputMut<'_> {
-        index.get_mut(self.reborrow())
-    }
-
-    /// The first element. As for [`Array::first`](crate::array::Array::first), it compiles only where
-    /// the types prove `D >= 1`, so there is no check at run time.
-    pub fn first(&self) -> &T
-    where
-        D: NatSub<U1>,
-    {
-        self.as_array_ref().first()
-    }
-
-    /// The first element, mutably. See [`first`](Self::first).
-    pub fn first_mut(&mut self) -> &mut T
-    where
-        D: NatSub<U1>,
-    {
-        self.reborrow().into_first()
-    }
-
-    /// The last element. See [`first`](Self::first).
-    pub fn last(&self) -> &T
-    where
-        D: NatSub<U1>,
-    {
-        self.as_array_ref().last()
-    }
-
-    /// The last element, mutably. See [`first`](Self::first).
-    pub fn last_mut(&mut self) -> &mut T
-    where
-        D: NatSub<U1>,
-    {
-        self.reborrow().into_last()
-    }
-
-    /// The first element, mutably, for all of `'r`.
-    #[allow(unsafe_code)]
-    pub(crate) fn into_first(self) -> &'r mut T
-    where
-        D: NatSub<U1>,
-    {
-        // SAFETY: the types prove `D >= 1`, so element 0 is there.
-        unsafe { self.into_cells().get_unchecked_mut(0) }
-    }
-
-    /// The last element, mutably, for all of `'r`.
-    #[allow(unsafe_code)]
-    pub(crate) fn into_last(self) -> &'r mut T
-    where
-        D: NatSub<U1>,
-    {
-        let cells = self.into_cells();
-        let last = cells.len().wrapping_sub(1);
-        // SAFETY: the types prove `D >= 1`, so element `D - 1` is there.
-        unsafe { cells.get_unchecked_mut(last) }
-    }
-
-    /// Splits this into the first `i` elements and the rest, both borrowed
-    /// for `'r`. `i` must be evidence that it is at most `D`, as for
-    /// `Array::split_at`.
+    /// Splits this into the first `i` elements and the rest, mutably. See
+    /// [`split_at`](Self::split_at).
     #[allow(clippy::type_complexity, unsafe_code)]
-    pub fn split_at<P, N, R>(self, i: P) -> (ArrayMut<'r, N, T>, ArrayMut<'r, R, T>)
+    pub fn split_at_mut<P, N, R>(&mut self, i: P) -> (&mut View<N, T>, &mut View<R, T>)
     where
         D: NatInc + NatSub<N, Output = R>,
         P: Within<U0, Inc<D>> + Evidence<N = N>,
         N: Nat,
         R: Nat,
     {
-        // SAFETY: the two parts do not overlap, and this is used up here, so
-        // each part borrows its elements alone for `'r`.
-        let other = unsafe { ArrayMut::from_raw_parts(self.ptr, self.dim) };
-        (
-            ArrayIndex::get_mut(..i, self),
-            ArrayIndex::get_mut(i.., other),
-        )
+        let dim = self.dim().value();
+        let i = i.n();
+        let at = i.value();
+        let first = (self as *mut Self).cast::<T>();
+        // SAFETY: the evidence shows `i <= D`, so the two parts are within
+        // this view and do not overlap, and `R` is `D - i`. Both come from
+        // one pointer, which borrows all of `self`.
+        unsafe {
+            (
+                View::from_raw_parts_mut(first, i),
+                View::from_raw_parts_mut(first.wrapping_add(at), len_between(at, dim)),
+            )
+        }
     }
 
-    /// Iterates over the elements by reference, as
-    /// `Array::fixed_iter` does.
-    pub fn fixed_iter(&self) -> Iter<'_, D, T> {
-        self.as_array_ref().fixed_iter()
-    }
-
-    /// Iterates over the elements by mutable reference, as
-    /// `Array::fixed_iter_mut` does.
-    pub fn fixed_iter_mut(&mut self) -> IterMut<'_, D, T> {
-        self.reborrow().into_fixed_iter()
-    }
-
-    /// The elements, borrowed mutably for all of `'r`.
+    /// Iterates over the elements by reference, as a [`FixedIterator`] of
+    /// count `D`.
     #[allow(unsafe_code)]
     #[inline(always)]
-    fn into_cells(self) -> &'r mut [T] {
-        // SAFETY: `ptr` points to `D` elements that this borrows mutably for
-        // `'r`, and this is used up here.
-        unsafe { core::slice::from_raw_parts_mut(self.ptr, self.dim.value()) }
+    pub fn fixed_iter(&self) -> Iter<'_, D, T> {
+        // SAFETY: the slice has the `D` elements.
+        unsafe { Iter::new(self.as_slice(), self.dim()) }
+    }
+
+    /// Iterates over the elements by mutable reference, as a
+    /// [`FixedIterator`] of count `D`.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn fixed_iter_mut(&mut self) -> IterMut<'_, D, T> {
+        let dim = self.dim();
+        // SAFETY: the slice has the `D` elements.
+        unsafe { IterMut::new(self.as_mut_slice(), dim) }
+    }
+
+    /// The elements, as a slice. Plain `usize` indices go through it, with
+    /// the slice's check.
+    #[inline(always)]
+    pub fn as_slice(&self) -> &[T] {
+        D::tail_as_slice(&self.cells)
+    }
+
+    /// The elements, as a mutable slice.
+    #[inline(always)]
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
+        D::tail_as_mut_slice(&mut self.cells)
     }
 }
 
 /// Gives the elements as a slice.
-impl<D: Nat, T> core::ops::Deref for ArrayRef<'_, D, T> {
+impl<D: Nat, T> core::ops::Deref for View<D, T> {
     type Target = [T];
 
     #[inline(always)]
     fn deref(&self) -> &[T] {
-        self.cells()
-    }
-}
-
-/// Gives the elements as a slice.
-impl<D: Nat, T> core::ops::Deref for ArrayMut<'_, D, T> {
-    type Target = [T];
-
-    #[inline(always)]
-    fn deref(&self) -> &[T] {
-        self.as_array_ref().cells()
+        self.as_slice()
     }
 }
 
 /// Gives the elements as a mutable slice.
-impl<D: Nat, T> core::ops::DerefMut for ArrayMut<'_, D, T> {
+impl<D: Nat, T> core::ops::DerefMut for View<D, T> {
     #[inline(always)]
     fn deref_mut(&mut self) -> &mut [T] {
-        self.reborrow().into_cells()
+        self.as_mut_slice()
     }
 }
 
-impl<D: Nat, T: Debug> Debug for ArrayRef<'_, D, T> {
+/// A static view is sized, and is cloned in place, as `[T; N]` is.
+impl<D: Static, T: Clone> Clone for View<D, T> {
+    fn clone(&self) -> Self {
+        View {
+            cells: self.cells.clone_cells(),
+        }
+    }
+}
+
+// As for `Array`: `Copy` exactly when the storage is, so for a static `D` and
+// `T: Copy`.
+impl<D: Static, T: Copy> Copy for View<D, T> where Repr<D, T>: Copy {}
+
+/// A static view moves into an array as it is: they hold the same storage.
+impl<D: Static, T> From<View<D, T>> for Array<D, T> {
+    #[inline(always)]
+    fn from(view: View<D, T>) -> Self {
+        Array {
+            storage: view.cells,
+        }
+    }
+}
+
+impl<D: Nat, T: Debug> Debug for View<D, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list().entries(self.iter()).finish()
+        f.debug_list().entries(self.as_slice()).finish()
     }
 }
 
-impl<D: Nat, T: Debug> Debug for ArrayMut<'_, D, T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Debug::fmt(&self.as_array_ref(), f)
+impl<D: Nat, T: PartialEq<U>, U> PartialEq<View<D, U>> for View<D, T> {
+    fn eq(&self, other: &View<D, U>) -> bool {
+        self.as_slice() == other.as_slice()
     }
 }
 
-// ---------------------------------------------------------------------------
-// `[]`: an element by evidence
-// ---------------------------------------------------------------------------
+impl<D: Nat, T: Eq> Eq for View<D, T> {}
 
-/// Indexes the elements by evidence that the index is less than `D`, a
-/// [`Within<U0, D>`]: a proof `InRange`, or a number whose type is less than
-/// `D`. There is no check at run time.
-// Zero cost: one load, as for `Array`. `tests/zero_cost.rs` checks it.
-impl<D, T, P> core::ops::Index<P> for ArrayRef<'_, D, T>
-where
-    D: Nat,
-    P: Within<U0, D>,
-{
-    type Output = T;
-
-    #[inline(always)]
-    fn index(&self, index: P) -> &T {
-        self.get(index)
+impl<D: Nat, T: PartialEq<U>, U> PartialEq<[U]> for View<D, T> {
+    fn eq(&self, other: &[U]) -> bool {
+        self.as_slice() == other
     }
 }
 
-/// Indexes the elements as for [`ArrayRef`]. There is no check at run time.
-// Zero cost, as for `ArrayRef`.
-impl<D, T, P> core::ops::Index<P> for ArrayMut<'_, D, T>
-where
-    D: Nat,
-    P: Within<U0, D>,
-{
-    type Output = T;
-
-    #[inline(always)]
-    fn index(&self, index: P) -> &T {
-        self.get(index)
-    }
-}
-
-// Zero cost: one store. `tests/zero_cost.rs` checks it.
-impl<D, T, P> core::ops::IndexMut<P> for ArrayMut<'_, D, T>
-where
-    D: Nat,
-    P: Within<U0, D>,
-{
-    #[inline(always)]
-    fn index_mut(&mut self, index: P) -> &mut T {
-        self.get_mut(index)
+impl<D: Nat, T: PartialEq<U>, U, const N: usize> PartialEq<[U; N]> for View<D, T> {
+    fn eq(&self, other: &[U; N]) -> bool {
+        self.as_slice() == &other[..]
     }
 }
 
 // ---------------------------------------------------------------------------
-// `get`: an element by evidence, or a part
+// `[]` and `get`: an element by evidence, or a part
 // ---------------------------------------------------------------------------
 
-/// What [`ArrayRef::get`] and [`ArrayMut::get`] take, for a view of length
-/// `D`. None is checked at run time:
+/// What [`View::get`] and `[]` take, for a view of length `D`. None is
+/// checked at run time:
 ///
 /// - Evidence that the index is less than `D`, a [`Within<U0, D>`]. It gives
-///   a reference to that element.
+///   that element.
 /// - `..`, `P..`, `..P` and `..=P`, with `P` evidence of a number, and
-///   [`span`]`(a, b)`. Each gives a view of that part, whose length is worked
-///   out by type: `..P` is `P` long, and `P..` is `D - P` long.
+///   [`span`]`(a, b)`. Each gives a [`View`] of that part, whose length is
+///   worked out by type: `..P` is `P` long, and `P..` is `D - P` long.
 #[diagnostic::on_unimplemented(
     message = "a view of length `{D}` cannot `get` by `{Self}`",
     label = "not an index or a part of this view",
     note = "`get` takes evidence that an index is less than `D`, or `..`, `P..`, `..P`, `..=P` or `span(a, b)` with numbers or proofs whose types put them within `D`"
 )]
 pub trait ArrayIndex<D: Nat, T> {
-    /// What `get` gives on an [`ArrayRef`]: `&'r T`, or an `ArrayRef`.
-    type Output<'r>
-    where
-        T: 'r;
-
-    /// What `get` gives on an [`ArrayMut`]: `&'r mut T`, or an `ArrayMut`.
-    type OutputMut<'r>
-    where
-        T: 'r;
+    /// What `get` gives a reference to: `T`, or a [`View`] of the part.
+    type Output: ?Sized;
 
     #[doc(hidden)]
-    fn get<'r>(self, view: ArrayRef<'r, D, T>) -> Self::Output<'r>;
+    fn get(self, view: &View<D, T>) -> &Self::Output;
 
     #[doc(hidden)]
-    fn get_mut<'r>(self, view: ArrayMut<'r, D, T>) -> Self::OutputMut<'r>;
+    fn get_mut(self, view: &mut View<D, T>) -> &mut Self::Output;
 }
 
 /// An element, by evidence that its index is less than `D`, a
@@ -448,19 +344,12 @@ pub trait ArrayIndex<D: Nat, T> {
 #[diagnostic::do_not_recommend]
 // Zero cost: one load, as for `[]`.
 impl<D: Nat, T, P: Within<U0, D>> ArrayIndex<D, T> for P {
-    type Output<'r>
-        = &'r T
-    where
-        T: 'r;
-    type OutputMut<'r>
-        = &'r mut T
-    where
-        T: 'r;
+    type Output = T;
 
     #[inline(always)]
     #[allow(unsafe_code)]
-    fn get<'r>(self, view: ArrayRef<'r, D, T>) -> &'r T {
-        let cells = view.cells();
+    fn get(self, view: &View<D, T>) -> &T {
+        let cells = view.as_slice();
         let i = proven_index::<D, P>(self, cells.len());
         // SAFETY: `i` is less than the length, as `proven_index` says why.
         unsafe { cells.get_unchecked(i) }
@@ -468,11 +357,32 @@ impl<D: Nat, T, P: Within<U0, D>> ArrayIndex<D, T> for P {
 
     #[inline(always)]
     #[allow(unsafe_code)]
-    fn get_mut<'r>(self, view: ArrayMut<'r, D, T>) -> &'r mut T {
-        let cells = view.into_cells();
+    fn get_mut(self, view: &mut View<D, T>) -> &mut T {
+        let cells = view.as_mut_slice();
         let i = proven_index::<D, P>(self, cells.len());
         // SAFETY: as for `get`.
         unsafe { cells.get_unchecked_mut(i) }
+    }
+}
+
+/// Indexes the elements by evidence that the index is less than `D`, a
+/// [`Within<U0, D>`]: a proof `InRange`, or a number whose type is less than
+/// `D`. There is no check at run time.
+// Zero cost: one load. `tests/zero_cost.rs` checks it.
+impl<D: Nat, T, P: Within<U0, D>> core::ops::Index<P> for View<D, T> {
+    type Output = T;
+
+    #[inline(always)]
+    fn index(&self, index: P) -> &T {
+        ArrayIndex::get(index, self)
+    }
+}
+
+// Zero cost: one store. `tests/zero_cost.rs` checks it.
+impl<D: Nat, T, P: Within<U0, D>> core::ops::IndexMut<P> for View<D, T> {
+    #[inline(always)]
+    fn index_mut(&mut self, index: P) -> &mut T {
+        ArrayIndex::get_mut(index, self)
     }
 }
 
@@ -490,32 +400,6 @@ fn proven_index<D: Nat, P: Within<U0, D>>(index: P, len: usize) -> usize {
     i
 }
 
-/// The part of `len` elements from `start`, as a view of either kind.
-///
-/// # Safety
-///
-/// `start + len` is at most the length of the view at `ptr`.
-// Zero cost: a part is only pointer arithmetic. `tests/zero_cost.rs` checks
-// that `split_at` or `span`, then an index, is a load.
-#[allow(unsafe_code)]
-#[inline(always)]
-unsafe fn part<'r, T, L: Nat>(ptr: *const T, start: usize, len: L) -> ArrayRef<'r, L, T> {
-    // SAFETY: the caller keeps the part within the view, which borrows it.
-    unsafe { ArrayRef::from_raw_parts(ptr.wrapping_add(start), len) }
-}
-
-/// As [`part`], mutably.
-///
-/// # Safety
-///
-/// As for [`part`].
-#[allow(unsafe_code)]
-#[inline(always)]
-unsafe fn part_mut<'r, T, L: Nat>(ptr: *mut T, start: usize, len: L) -> ArrayMut<'r, L, T> {
-    // SAFETY: as for `part`.
-    unsafe { ArrayMut::from_raw_parts(ptr.wrapping_add(start), len) }
-}
-
 /// The length `end - start`, with no check: `start <= end`.
 ///
 /// # Safety
@@ -528,31 +412,9 @@ unsafe fn len_between<L: Nat>(start: usize, end: usize) -> L {
     unsafe { L::from_number_unchecked(end.wrapping_sub(start)) }
 }
 
-/// `..`: the whole view.
-impl<D: Nat, T> ArrayIndex<D, T> for core::ops::RangeFull {
-    type Output<'r>
-        = ArrayRef<'r, D, T>
-    where
-        T: 'r;
-    type OutputMut<'r>
-        = ArrayMut<'r, D, T>
-    where
-        T: 'r;
-
-    #[inline(always)]
-    fn get<'r>(self, view: ArrayRef<'r, D, T>) -> ArrayRef<'r, D, T> {
-        view
-    }
-
-    #[inline(always)]
-    fn get_mut<'r>(self, view: ArrayMut<'r, D, T>) -> ArrayMut<'r, D, T> {
-        view
-    }
-}
-
-/// The elements from `start` up to `end`, for [`ArrayRef::get`] and
-/// [`ArrayMut::get`]: `span(U1, U3)` is elements 1 and 2. `end - start` must
-/// be a number by type, so `start <= end`. The part is `end - start` long.
+/// The elements from `start` up to `end`, for [`View::get`] and `[]`:
+/// `span(U1, U3)` is elements 1 and 2. `end - start` must be a number by type,
+/// so `start <= end`. The part is `end - start` long.
 pub fn span<A: Nat, B: NatSub<A>>(start: A, end: B) -> Span<A, B> {
     Span { start, end }
 }
@@ -564,8 +426,7 @@ pub struct Span<A, B> {
     end: B,
 }
 
-// The `ArrayIndex` impl of a part. `get` and `get_mut` take the same part, of
-// `len` elements from `start`, from either kind of view. `$part` works out
+// The `ArrayIndex`, `Index` and `IndexMut` impls of a part. `$part` works out
 // `(start, len)` from the range `$this` and the view's length `$dim`, and must
 // keep the part within the view: each use says why it does.
 macro_rules! index_part {
@@ -575,38 +436,91 @@ macro_rules! index_part {
         |$this:ident, $dim:tt| $part:block
     )*) => {$(
         $(#[$attr])*
+        // Zero cost: a part is only pointer arithmetic. `tests/zero_cost.rs`
+        // checks that `split_at` or `span`, then an index, is a load.
         impl<D, T, $($params)*> ArrayIndex<D, T> for $range
         where
             $($bounds)*
         {
-            type Output<'r>
-                = ArrayRef<'r, $len, T>
-            where
-                T: 'r;
-            type OutputMut<'r>
-                = ArrayMut<'r, $len, T>
-            where
-                T: 'r;
+            type Output = View<$len, T>;
 
             #[inline(always)]
             #[allow(unsafe_code)]
-            fn get<'r>(self, view: ArrayRef<'r, D, T>) -> ArrayRef<'r, $len, T> {
-                let ($this, $dim) = (self, view.dim.value());
+            fn get(self, view: &View<D, T>) -> &View<$len, T> {
+                let ($this, $dim) = (self, view.dim().value());
                 let (start, len): (usize, $len) = $part;
-                // SAFETY: `$part` keeps the part within the view.
-                unsafe { part(view.ptr, start, len) }
+                let first = (view as *const View<D, T>).cast::<T>();
+                // SAFETY: `$part` keeps the part within the view, which this
+                // borrows.
+                unsafe { View::from_raw_parts(first.wrapping_add(start), len) }
             }
 
             #[inline(always)]
             #[allow(unsafe_code)]
-            fn get_mut<'r>(self, view: ArrayMut<'r, D, T>) -> ArrayMut<'r, $len, T> {
-                let ($this, $dim) = (self, view.dim.value());
+            fn get_mut(self, view: &mut View<D, T>) -> &mut View<$len, T> {
+                let ($this, $dim) = (self, view.dim().value());
                 let (start, len): (usize, $len) = $part;
-                // SAFETY: as for `get`.
-                unsafe { part_mut(view.ptr, start, len) }
+                let first = (view as *mut View<D, T>).cast::<T>();
+                // SAFETY: as for `get`, mutably.
+                unsafe { View::from_raw_parts_mut(first.wrapping_add(start), len) }
+            }
+        }
+
+        $(#[$attr])*
+        impl<D, T, $($params)*> core::ops::Index<$range> for View<D, T>
+        where
+            $($bounds)*
+        {
+            type Output = View<$len, T>;
+
+            #[inline(always)]
+            fn index(&self, index: $range) -> &View<$len, T> {
+                ArrayIndex::get(index, self)
+            }
+        }
+
+        impl<D, T, $($params)*> core::ops::IndexMut<$range> for View<D, T>
+        where
+            $($bounds)*
+        {
+            #[inline(always)]
+            fn index_mut(&mut self, index: $range) -> &mut View<$len, T> {
+                ArrayIndex::get_mut(index, self)
             }
         }
     )*};
+}
+
+/// `..`: the whole view.
+impl<D: Nat, T> ArrayIndex<D, T> for core::ops::RangeFull {
+    type Output = View<D, T>;
+
+    #[inline(always)]
+    fn get(self, view: &View<D, T>) -> &View<D, T> {
+        view
+    }
+
+    #[inline(always)]
+    fn get_mut(self, view: &mut View<D, T>) -> &mut View<D, T> {
+        view
+    }
+}
+
+/// `..`: the whole view.
+impl<D: Nat, T> core::ops::Index<core::ops::RangeFull> for View<D, T> {
+    type Output = View<D, T>;
+
+    #[inline(always)]
+    fn index(&self, _: core::ops::RangeFull) -> &View<D, T> {
+        self
+    }
+}
+
+impl<D: Nat, T> core::ops::IndexMut<core::ops::RangeFull> for View<D, T> {
+    #[inline(always)]
+    fn index_mut(&mut self, _: core::ops::RangeFull) -> &mut View<D, T> {
+        self
+    }
 }
 
 index_part! {
@@ -651,54 +565,14 @@ index_part! {
 }
 
 // ---------------------------------------------------------------------------
-// Iterating over the views
+// Iterating over a view
 // ---------------------------------------------------------------------------
 
-/// Iterates over the elements by reference, for all of `'r`.
-impl<'r, D: Nat, T> IntoFixedIterator for ArrayRef<'r, D, T> {
+/// Iterates over the elements by reference, as [`View::fixed_iter`] does.
+impl<'r, D: Nat, T> IntoFixedIterator for &'r View<D, T> {
     type Item = &'r T;
     type COUNT = D;
     type IntoFixedIter = Iter<'r, D, T>;
-
-    #[inline(always)]
-    fn into_fixed_iter(self) -> Self::IntoFixedIter {
-        self.fixed_iter()
-    }
-}
-
-/// Iterates over the elements by reference, for all of `'r`, as the view
-/// itself does.
-impl<'r, D: Nat, T> IntoFixedIterator for &ArrayRef<'r, D, T> {
-    type Item = &'r T;
-    type COUNT = D;
-    type IntoFixedIter = Iter<'r, D, T>;
-
-    #[inline(always)]
-    fn into_fixed_iter(self) -> Self::IntoFixedIter {
-        self.fixed_iter()
-    }
-}
-
-/// Iterates over the elements by mutable reference, for all of `'r`.
-impl<'r, D: Nat, T> IntoFixedIterator for ArrayMut<'r, D, T> {
-    type Item = &'r mut T;
-    type COUNT = D;
-    type IntoFixedIter = IterMut<'r, D, T>;
-
-    #[inline(always)]
-    #[allow(unsafe_code)]
-    fn into_fixed_iter(self) -> Self::IntoFixedIter {
-        let dim = self.dim;
-        // SAFETY: the slice has the `D` elements.
-        unsafe { IterMut::new(self.into_cells(), dim) }
-    }
-}
-
-/// Iterates over the elements by reference, as [`ArrayMut::fixed_iter`] does.
-impl<'a, D: Nat, T> IntoFixedIterator for &'a ArrayMut<'_, D, T> {
-    type Item = &'a T;
-    type COUNT = D;
-    type IntoFixedIter = Iter<'a, D, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
@@ -707,11 +581,11 @@ impl<'a, D: Nat, T> IntoFixedIterator for &'a ArrayMut<'_, D, T> {
 }
 
 /// Iterates over the elements by mutable reference, as
-/// [`ArrayMut::fixed_iter_mut`] does.
-impl<'a, D: Nat, T> IntoFixedIterator for &'a mut ArrayMut<'_, D, T> {
-    type Item = &'a mut T;
+/// [`View::fixed_iter_mut`] does.
+impl<'r, D: Nat, T> IntoFixedIterator for &'r mut View<D, T> {
+    type Item = &'r mut T;
     type COUNT = D;
-    type IntoFixedIter = IterMut<'a, D, T>;
+    type IntoFixedIter = IterMut<'r, D, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
@@ -719,48 +593,21 @@ impl<'a, D: Nat, T> IntoFixedIterator for &'a mut ArrayMut<'_, D, T> {
     }
 }
 
-impl<'r, D: Nat, T> IntoIterator for ArrayRef<'r, D, T> {
+impl<'r, D: Nat, T> IntoIterator for &'r View<D, T> {
     type Item = &'r T;
     type IntoIter = core::slice::Iter<'r, T>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.cells().iter()
+        self.as_slice().iter()
     }
 }
 
-impl<'r, D: Nat, T> IntoIterator for &ArrayRef<'r, D, T> {
-    type Item = &'r T;
-    type IntoIter = core::slice::Iter<'r, T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.cells().iter()
-    }
-}
-
-impl<'r, D: Nat, T> IntoIterator for ArrayMut<'r, D, T> {
+impl<'r, D: Nat, T> IntoIterator for &'r mut View<D, T> {
     type Item = &'r mut T;
     type IntoIter = core::slice::IterMut<'r, T>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.into_cells().iter_mut()
-    }
-}
-
-impl<'a, D: Nat, T> IntoIterator for &'a ArrayMut<'_, D, T> {
-    type Item = &'a T;
-    type IntoIter = core::slice::Iter<'a, T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        <[T]>::iter(self)
-    }
-}
-
-impl<'a, D: Nat, T> IntoIterator for &'a mut ArrayMut<'_, D, T> {
-    type Item = &'a mut T;
-    type IntoIter = core::slice::IterMut<'a, T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        <[T]>::iter_mut(self)
+        self.as_mut_slice().iter_mut()
     }
 }
 
@@ -769,7 +616,7 @@ impl<'a, D: Nat, T> IntoIterator for &'a mut ArrayMut<'_, D, T> {
 // ---------------------------------------------------------------------------
 
 /// The elements by reference, as a [`FixedIterator`] of count `D`: what
-/// [`ArrayRef::fixed_iter`] and `Array::fixed_iter` return.
+/// [`View::fixed_iter`] returns.
 ///
 /// It holds a pointer to each end and moves them inward. The count is the
 /// length, so it never checks where the elements end.
@@ -781,7 +628,7 @@ pub struct Iter<'a, D, T> {
 }
 
 /// The elements by mutable reference, as a [`FixedIterator`] of count `D`:
-/// what [`ArrayMut::fixed_iter_mut`] and `Array::fixed_iter_mut` return.
+/// what [`View::fixed_iter_mut`] returns.
 /// Like [`Iter`], it never checks where the elements end.
 pub struct IterMut<'a, D, T> {
     front: *mut T,

@@ -54,7 +54,7 @@
 #![cfg(feature = "alloc")]
 
 use crate::algebra::{Min, NatMin, NatMul, Prod, U0};
-use crate::array::{Array, Iter, IterMut};
+use crate::array::{Array, FixedIter, FixedIterMut};
 use crate::iter::{FixedIterator, FromFixedIterator, IntoFixedIterator};
 use crate::nat::{Nat, Static};
 use crate::proof::{Side, Within};
@@ -612,7 +612,7 @@ where
 {
     type Item = &'a T;
     type COUNT = Prod<R, C>;
-    type IntoFixedIter = Iter<'a, Prod<R, C>, T>;
+    type IntoFixedIter = FixedIter<'a, Prod<R, C>, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
@@ -628,7 +628,7 @@ where
 {
     type Item = &'a mut T;
     type COUNT = Prod<R, C>;
-    type IntoFixedIter = IterMut<'a, Prod<R, C>, T>;
+    type IntoFixedIter = FixedIterMut<'a, Prod<R, C>, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {

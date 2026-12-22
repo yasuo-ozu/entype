@@ -3,9 +3,8 @@
 //! a pointer, and for a labeled length the length too.
 
 use crate::algebra::{Inc, NatInc, NatSub, U0, U1};
-use crate::array::{Array, Cells, Repr};
 use crate::iter::{Counted, DoubleEndedFixedIterator, FixedIterator, IntoFixedIterator};
-use crate::nat::{Nat, Static};
+use crate::nat::Nat;
 use crate::proof::{Evidence, Side, Within};
 use core::fmt::{self, Debug};
 use core::marker::PhantomData;
@@ -214,19 +213,19 @@ impl<D: Nat, T> View<D, T> {
     /// count `D`.
     #[allow(unsafe_code)]
     #[inline(always)]
-    pub fn fixed_iter(&self) -> Iter<'_, D, T> {
+    pub fn fixed_iter(&self) -> FixedIter<'_, D, T> {
         // SAFETY: the slice has the `D` elements.
-        unsafe { Iter::new(self.as_slice(), self.dim()) }
+        unsafe { FixedIter::new(self.as_slice(), self.dim()) }
     }
 
     /// Iterates over the elements by mutable reference, as a
     /// [`FixedIterator`] of count `D`.
     #[allow(unsafe_code)]
     #[inline(always)]
-    pub fn fixed_iter_mut(&mut self) -> IterMut<'_, D, T> {
+    pub fn fixed_iter_mut(&mut self) -> FixedIterMut<'_, D, T> {
         let dim = self.dim();
         // SAFETY: the slice has the `D` elements.
-        unsafe { IterMut::new(self.as_mut_slice(), dim) }
+        unsafe { FixedIterMut::new(self.as_mut_slice(), dim) }
     }
 
     /// The elements, as a slice. Plain `usize` indices go through it, with
@@ -258,29 +257,6 @@ impl<D: Nat, T> core::ops::DerefMut for View<D, T> {
     #[inline(always)]
     fn deref_mut(&mut self) -> &mut [T] {
         self.as_mut_slice()
-    }
-}
-
-/// A static view is sized, and is cloned in place, as `[T; N]` is.
-impl<D: Static, T: Clone> Clone for View<D, T> {
-    fn clone(&self) -> Self {
-        View {
-            elements: self.elements.clone_cells(),
-        }
-    }
-}
-
-// As for `Array`: `Copy` exactly when the storage is, so for a static `D` and
-// `T: Copy`.
-impl<D: Static, T: Copy> Copy for View<D, T> where Repr<D, T>: Copy {}
-
-/// A static view moves into an array as it is: they hold the same storage.
-impl<D: Static, T> From<View<D, T>> for Array<D, T> {
-    #[inline(always)]
-    fn from(view: View<D, T>) -> Self {
-        Array {
-            storage: view.elements,
-        }
     }
 }
 
@@ -572,7 +548,7 @@ index_part! {
 impl<'r, D: Nat, T> IntoFixedIterator for &'r View<D, T> {
     type Item = &'r T;
     type COUNT = D;
-    type IntoFixedIter = Iter<'r, D, T>;
+    type IntoFixedIter = FixedIter<'r, D, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
@@ -585,7 +561,7 @@ impl<'r, D: Nat, T> IntoFixedIterator for &'r View<D, T> {
 impl<'r, D: Nat, T> IntoFixedIterator for &'r mut View<D, T> {
     type Item = &'r mut T;
     type COUNT = D;
-    type IntoFixedIter = IterMut<'r, D, T>;
+    type IntoFixedIter = FixedIterMut<'r, D, T>;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
@@ -595,19 +571,26 @@ impl<'r, D: Nat, T> IntoFixedIterator for &'r mut View<D, T> {
 
 impl<'r, D: Nat, T> IntoIterator for &'r View<D, T> {
     type Item = &'r T;
-    type IntoIter = core::slice::Iter<'r, T>;
+    type IntoIter = Iter<'r, D, T>;
 
-    fn into_iter(self) -> Self::IntoIter {
-        self.as_slice().iter()
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    fn into_iter(self) -> Iter<'r, D, T> {
+        // SAFETY: the slice holds the `D` elements, borrowed for `'r`.
+        unsafe { Iter::new(self.as_slice().as_ptr(), self.dim()) }
     }
 }
 
 impl<'r, D: Nat, T> IntoIterator for &'r mut View<D, T> {
     type Item = &'r mut T;
-    type IntoIter = core::slice::IterMut<'r, T>;
+    type IntoIter = IterMut<'r, D, T>;
 
-    fn into_iter(self) -> Self::IntoIter {
-        self.as_mut_slice().iter_mut()
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    fn into_iter(self) -> IterMut<'r, D, T> {
+        let dim = self.dim();
+        // SAFETY: the slice holds the `D` elements, borrowed mutably for `'r`.
+        unsafe { IterMut::new(self.as_mut_slice().as_mut_ptr(), dim) }
     }
 }
 
@@ -620,7 +603,7 @@ impl<'r, D: Nat, T> IntoIterator for &'r mut View<D, T> {
 ///
 /// It holds a pointer to each end and moves them inward. The count is the
 /// length, so it never checks where the elements end.
-pub struct Iter<'a, D, T> {
+pub struct FixedIter<'a, D, T> {
     front: *const T,
     back: *const T,
     dim: D,
@@ -629,30 +612,30 @@ pub struct Iter<'a, D, T> {
 
 /// The elements by mutable reference, as a [`FixedIterator`] of count `D`:
 /// what [`View::fixed_iter_mut`] returns.
-/// Like [`Iter`], it never checks where the elements end.
-pub struct IterMut<'a, D, T> {
+/// Like [`FixedIter`], it never checks where the elements end.
+pub struct FixedIterMut<'a, D, T> {
     front: *mut T,
     back: *mut T,
     dim: D,
     borrow: PhantomData<&'a mut T>,
 }
 
-// SAFETY: an `Iter` stands for a `&'a [T]`, and an `IterMut` for a
+// SAFETY: an `FixedIter` stands for a `&'a [T]`, and an `FixedIterMut` for a
 // `&'a mut [T]`, so they can go to or be shared with another thread when
 // those can, and `D` can.
 #[allow(unsafe_code)]
-unsafe impl<D: Send, T: Sync> Send for Iter<'_, D, T> {}
+unsafe impl<D: Send, T: Sync> Send for FixedIter<'_, D, T> {}
 // SAFETY: as above.
 #[allow(unsafe_code)]
-unsafe impl<D: Sync, T: Sync> Sync for Iter<'_, D, T> {}
+unsafe impl<D: Sync, T: Sync> Sync for FixedIter<'_, D, T> {}
 // SAFETY: as above.
 #[allow(unsafe_code)]
-unsafe impl<D: Send, T: Send> Send for IterMut<'_, D, T> {}
+unsafe impl<D: Send, T: Send> Send for FixedIterMut<'_, D, T> {}
 // SAFETY: as above.
 #[allow(unsafe_code)]
-unsafe impl<D: Sync, T: Sync> Sync for IterMut<'_, D, T> {}
+unsafe impl<D: Sync, T: Sync> Sync for FixedIterMut<'_, D, T> {}
 
-impl<'a, D: Nat, T> Iter<'a, D, T> {
+impl<'a, D: Nat, T> FixedIter<'a, D, T> {
     /// # Safety
     ///
     /// `cells` holds `D` elements: its length is the value of `dim`.
@@ -660,7 +643,7 @@ impl<'a, D: Nat, T> Iter<'a, D, T> {
     #[inline(always)]
     pub(crate) unsafe fn new(cells: &'a [T], dim: D) -> Self {
         let ends = cells.as_ptr_range();
-        Iter {
+        FixedIter {
             front: ends.start,
             back: ends.end,
             dim,
@@ -669,15 +652,15 @@ impl<'a, D: Nat, T> Iter<'a, D, T> {
     }
 }
 
-impl<'a, D: Nat, T> IterMut<'a, D, T> {
+impl<'a, D: Nat, T> FixedIterMut<'a, D, T> {
     /// # Safety
     ///
-    /// As for [`Iter::new`].
+    /// As for [`FixedIter::new`].
     #[allow(unsafe_code)]
     #[inline(always)]
     pub(crate) unsafe fn new(cells: &'a mut [T], dim: D) -> Self {
         let ends = cells.as_mut_ptr_range();
-        IterMut {
+        FixedIterMut {
             front: ends.start,
             back: ends.end,
             dim,
@@ -694,7 +677,7 @@ impl<'a, D: Nat, T> IterMut<'a, D, T> {
 // inward. The caller makes at most `dim` calls in all, so the ends never pass
 // each other, and every element taken is one of the array's.
 #[allow(unsafe_code)]
-unsafe impl<'a, D: Nat, T> FixedIterator for Iter<'a, D, T> {
+unsafe impl<'a, D: Nat, T> FixedIterator for FixedIter<'a, D, T> {
     type Item = &'a T;
     type COUNT = D;
 
@@ -714,7 +697,7 @@ unsafe impl<'a, D: Nat, T> FixedIterator for Iter<'a, D, T> {
 
 // SAFETY: as for `FixedIterator`, from the back.
 #[allow(unsafe_code)]
-unsafe impl<D: Nat, T> DoubleEndedFixedIterator for Iter<'_, D, T> {
+unsafe impl<D: Nat, T> DoubleEndedFixedIterator for FixedIter<'_, D, T> {
     #[inline(always)]
     unsafe fn next_back_unchecked(&mut self) -> Self::Item {
         self.back = self.back.wrapping_sub(1);
@@ -723,11 +706,11 @@ unsafe impl<D: Nat, T> DoubleEndedFixedIterator for Iter<'_, D, T> {
     }
 }
 
-// Zero cost, as for `Iter`.
-// SAFETY: as for `Iter`. Each element is given out once, so the mutable
+// Zero cost, as for `FixedIter`.
+// SAFETY: as for `FixedIter`. Each element is given out once, so the mutable
 // references never overlap.
 #[allow(unsafe_code)]
-unsafe impl<'a, D: Nat, T> FixedIterator for IterMut<'a, D, T> {
+unsafe impl<'a, D: Nat, T> FixedIterator for FixedIterMut<'a, D, T> {
     type Item = &'a mut T;
     type COUNT = D;
 
@@ -740,46 +723,46 @@ unsafe impl<'a, D: Nat, T> FixedIterator for IterMut<'a, D, T> {
     unsafe fn next_unchecked(&mut self) -> &'a mut T {
         let item = self.front;
         self.front = item.wrapping_add(1);
-        // SAFETY: as for `Iter`.
+        // SAFETY: as for `FixedIter`.
         unsafe { &mut *item }
     }
 }
 
 // SAFETY: as for `FixedIterator`, from the back.
 #[allow(unsafe_code)]
-unsafe impl<D: Nat, T> DoubleEndedFixedIterator for IterMut<'_, D, T> {
+unsafe impl<D: Nat, T> DoubleEndedFixedIterator for FixedIterMut<'_, D, T> {
     #[inline(always)]
     unsafe fn next_back_unchecked(&mut self) -> Self::Item {
         self.back = self.back.wrapping_sub(1);
-        // SAFETY: as for `Iter`.
+        // SAFETY: as for `FixedIter`.
         unsafe { &mut *self.back }
     }
 }
 
-impl<D: Nat, T> Clone for Iter<'_, D, T> {
+impl<D: Nat, T> Clone for FixedIter<'_, D, T> {
     fn clone(&self) -> Self {
-        Iter { ..*self }
+        FixedIter { ..*self }
     }
 }
 
-impl<D: Nat, T> Debug for Iter<'_, D, T> {
+impl<D: Nat, T> Debug for FixedIter<'_, D, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Iter")
+        f.debug_struct("FixedIter")
             .field("dim", &self.dim)
             .finish_non_exhaustive()
     }
 }
 
-impl<D: Nat, T> Debug for IterMut<'_, D, T> {
+impl<D: Nat, T> Debug for FixedIterMut<'_, D, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("IterMut")
+        f.debug_struct("FixedIterMut")
             .field("dim", &self.dim)
             .finish_non_exhaustive()
     }
 }
 
 /// Iterates as an [`Iterator`], through [`Counted`].
-impl<'a, D: Nat, T> IntoIterator for Iter<'a, D, T> {
+impl<'a, D: Nat, T> IntoIterator for FixedIter<'a, D, T> {
     type Item = &'a T;
     type IntoIter = Counted<Self>;
 
@@ -789,11 +772,163 @@ impl<'a, D: Nat, T> IntoIterator for Iter<'a, D, T> {
 }
 
 /// Iterates as an [`Iterator`], through [`Counted`].
-impl<'a, D: Nat, T> IntoIterator for IterMut<'a, D, T> {
+impl<'a, D: Nat, T> IntoIterator for FixedIterMut<'a, D, T> {
     type Item = &'a mut T;
     type IntoIter = Counted<Self>;
 
     fn into_iter(self) -> Self::IntoIter {
         Counted::new(self)
+    }
+}
+
+/// The elements by reference, as an [`Iterator`]: what `&View` and `&Array`
+/// iterate with.
+///
+/// It holds a pointer to the first element, the length `dim`, and how many
+/// elements it has taken from each end. For a static `D`, `dim` takes no
+/// space, and the end check compares with a constant.
+pub struct Iter<'a, D, T> {
+    first: *const T,
+    front: usize,
+    back: usize,
+    dim: D,
+    borrow: PhantomData<&'a T>,
+}
+
+/// The elements by mutable reference, as an [`Iterator`]: what `&mut View`
+/// and `&mut Array` iterate with. See [`Iter`].
+pub struct IterMut<'a, D, T> {
+    first: *mut T,
+    front: usize,
+    back: usize,
+    dim: D,
+    borrow: PhantomData<&'a mut T>,
+}
+
+// SAFETY: as for `FixedIter` and `FixedIterMut`.
+#[allow(unsafe_code)]
+unsafe impl<D: Send, T: Sync> Send for Iter<'_, D, T> {}
+// SAFETY: as above.
+#[allow(unsafe_code)]
+unsafe impl<D: Sync, T: Sync> Sync for Iter<'_, D, T> {}
+// SAFETY: as above.
+#[allow(unsafe_code)]
+unsafe impl<D: Send, T: Send> Send for IterMut<'_, D, T> {}
+// SAFETY: as above.
+#[allow(unsafe_code)]
+unsafe impl<D: Sync, T: Sync> Sync for IterMut<'_, D, T> {}
+
+impl<D: Nat, T> Iter<'_, D, T> {
+    /// # Safety
+    ///
+    /// `first` points to `dim` elements in a row, borrowed for `'a`.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub(crate) unsafe fn new(first: *const T, dim: D) -> Self {
+        Iter {
+            first,
+            front: 0,
+            back: 0,
+            dim,
+            borrow: PhantomData,
+        }
+    }
+}
+
+impl<D: Nat, T> IterMut<'_, D, T> {
+    /// # Safety
+    ///
+    /// `first` points to `dim` elements in a row, borrowed mutably for `'a`.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub(crate) unsafe fn new(first: *mut T, dim: D) -> Self {
+        IterMut {
+            first,
+            front: 0,
+            back: 0,
+            dim,
+            borrow: PhantomData,
+        }
+    }
+}
+
+// The elements not yet taken are those from `front` up to `dim - back`. Each
+// call takes one from its end, only while `front + back < dim`, so the two ends
+// never meet, and each element is given out once.
+macro_rules! element_iterator {
+    ($name:ident, $item:ty, $as_ref:ident) => {
+        impl<'a, D: Nat, T> Iterator for $name<'a, D, T> {
+            type Item = $item;
+
+            #[allow(unsafe_code)]
+            #[inline]
+            fn next(&mut self) -> Option<$item> {
+                if self.front + self.back < self.dim.value() {
+                    let index = self.front;
+                    self.front = index + 1;
+                    // SAFETY: `index` is below `dim - back`: an element not
+                    // given out yet.
+                    Some(unsafe { $as_ref!(self.first.add(index)) })
+                } else {
+                    None
+                }
+            }
+
+            #[inline]
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                let left = self.dim.value() - self.front - self.back;
+                (left, Some(left))
+            }
+        }
+
+        impl<D: Nat, T> DoubleEndedIterator for $name<'_, D, T> {
+            #[allow(unsafe_code)]
+            #[inline]
+            fn next_back(&mut self) -> Option<Self::Item> {
+                if self.front + self.back < self.dim.value() {
+                    self.back += 1;
+                    // SAFETY: `dim - back` is at least `front`: an element
+                    // not given out yet.
+                    Some(unsafe { $as_ref!(self.first.add(self.dim.value() - self.back)) })
+                } else {
+                    None
+                }
+            }
+        }
+
+        impl<D: Nat, T> ExactSizeIterator for $name<'_, D, T> {}
+
+        impl<D: Nat, T> core::iter::FusedIterator for $name<'_, D, T> {}
+
+        impl<D: Nat, T> Debug for $name<'_, D, T> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_struct(stringify!($name))
+                    .field("dim", &self.dim)
+                    .field("front", &self.front)
+                    .field("back", &self.back)
+                    .finish_non_exhaustive()
+            }
+        }
+    };
+}
+
+macro_rules! shared {
+    ($ptr:expr) => {
+        &*$ptr
+    };
+}
+
+macro_rules! unique {
+    ($ptr:expr) => {
+        &mut *$ptr
+    };
+}
+
+element_iterator!(Iter, &'a T, shared);
+element_iterator!(IterMut, &'a mut T, unique);
+
+impl<D: Nat, T> Clone for Iter<'_, D, T> {
+    fn clone(&self) -> Self {
+        Iter { ..*self }
     }
 }

@@ -64,11 +64,11 @@ use core::hash::Hash;
 use core::hash::Hasher;
 #[cfg(feature = "alloc")]
 use core::mem::MaybeUninit;
+pub(crate) use storage::Repr;
 #[cfg(not(feature = "alloc"))]
 pub use storage::Unallocated;
-pub(crate) use storage::Repr;
 pub use storage::{Cells, Empty, Halves, Snoc, StaticCells};
-pub use view::{ArrayIndex, Iter, IterMut, Span, View, span};
+pub use view::{ArrayIndex, FixedIter, FixedIterMut, Iter, IterMut, Span, View, span};
 
 /// A sequence of exactly `D` elements of `T`.
 ///
@@ -434,22 +434,22 @@ impl<D: Nat, T> core::ops::DerefMut for Array<D, T> {
 // Zero cost for a static `D`, as for `&Array` below.
 impl<'a, D: Nat, T> IntoIterator for &'a mut Array<D, T> {
     type Item = &'a mut T;
-    type IntoIter = core::slice::IterMut<'a, T>;
+    type IntoIter = <&'a mut View<D, T> as IntoIterator>::IntoIter;
 
     fn into_iter(self) -> Self::IntoIter {
-        <[T]>::iter_mut(self)
+        (&mut **self).into_iter()
     }
 }
 
-// Zero cost for a static `D`: the slice's length is a constant, so the end
-// check of `slice::Iter` folds away and a short loop unrolls.
+// Zero cost for a static `D`: `View`'s `Iter` checks the end against the
+// length, a constant, so the check folds away and a short loop unrolls.
 // `tests/zero_cost.rs` checks loops over `U0`, `U1` and `U8` are one block.
 impl<'a, D: Nat, T> IntoIterator for &'a Array<D, T> {
     type Item = &'a T;
-    type IntoIter = core::slice::Iter<'a, T>;
+    type IntoIter = <&'a View<D, T> as IntoIterator>::IntoIter;
 
     fn into_iter(self) -> Self::IntoIter {
-        <[T]>::iter(self)
+        (&**self).into_iter()
     }
 }
 
@@ -583,11 +583,11 @@ impl<D: Nat, T> IntoFixedIterator for Array<D, T> {
 impl<'a, D: Nat, T> IntoFixedIterator for &'a Array<D, T> {
     type Item = &'a T;
     type COUNT = D;
-    type IntoFixedIter = Iter<'a, D, T>;
+    type IntoFixedIter = <&'a View<D, T> as IntoFixedIterator>::IntoFixedIter;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
-        self.fixed_iter()
+        (&**self).into_fixed_iter()
     }
 }
 
@@ -596,11 +596,11 @@ impl<'a, D: Nat, T> IntoFixedIterator for &'a Array<D, T> {
 impl<'a, D: Nat, T> IntoFixedIterator for &'a mut Array<D, T> {
     type Item = &'a mut T;
     type COUNT = D;
-    type IntoFixedIter = IterMut<'a, D, T>;
+    type IntoFixedIter = <&'a mut View<D, T> as IntoFixedIterator>::IntoFixedIter;
 
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
-        self.fixed_iter_mut()
+        (&mut **self).into_fixed_iter()
     }
 }
 

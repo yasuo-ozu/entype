@@ -16,7 +16,7 @@
 #![cfg(all(feature = "alloc", feature = "macros"))]
 
 use entype::algebra::*;
-use entype::array::{Array, View, span};
+use entype::array::{Array, Iter, View, span};
 use entype::entype;
 use entype::iter::{FixedIterator, IntoFixedIterator, indices, once, range, repeat};
 use entype::matrix::Matrix;
@@ -591,7 +591,7 @@ fn the_unchecked_functions_compute_what_they_claim() {
 }
 
 // ---------------------------------------------------------------------------
-// Parts, splits and copies of views
+// Parts, splits and iteration of views
 // ---------------------------------------------------------------------------
 
 /// Each kind of part of a static array, then an element of it: loads.
@@ -643,22 +643,8 @@ fn split_mut_then_write<Cx: Context>(
     tail[q] = 2;
 }
 
-/// A static part copied out into an `Array`: it moves as it is.
-fn copy_a_part_out(a: &Array<U8, u32>) -> Array<U3, u32> {
-    Array::from(a[span(U2, U5)])
-}
-
-/// An element that is `Clone` but not `Copy`, so a view of it is not `Copy`.
-#[derive(Clone, PartialEq, Debug)]
-struct Item(u32);
-
-/// A static view cloned into an `Array`.
-fn clone_a_view(r: &View<U4, Item>) -> Array<U4, Item> {
-    r.clone().into()
-}
-
 #[test]
-fn parts_splits_and_copies_check_nothing() {
+fn parts_and_splits_check_nothing() {
     assert_ir!(
         no_panic
             & calls.len().eq(0)
@@ -669,15 +655,13 @@ fn parts_splits_and_copies_check_nothing() {
         part_up_to_a_label::<Grid>,
         part_through_a_proof::<Grid>,
         span_of_labels::<Grid>,
-        split_mut_then_write::<Grid>,
-        copy_a_part_out,
-        clone_a_view
+        split_mut_then_write::<Grid>
     );
 }
 
 #[test]
 #[entype]
-fn parts_splits_and_copies_give_what_they_claim() {
+fn parts_and_splits_give_what_they_claim() {
     let n = entype!(4);
     let m = entype!(2);
     let a: Array<U8, u64> = range(Z, U8).map(|i| i as u64).collect();
@@ -692,11 +676,29 @@ fn parts_splits_and_copies_give_what_they_claim() {
     let c: Array<_, u64> = range(Z, n).map(|i| i as u64).collect();
     let q = 2.below(m + U1).unwrap();
     assert_eq!(part_through_a_proof(&c, m.below(n).unwrap(), q), 2);
+}
 
-    let d: Array<U8, u32> = range(Z, U8).map(|i| i as u32).collect();
-    assert_eq!(*copy_a_part_out(&d), [2, 3, 4]);
-    let e: Array<U4, Item> = range(Z, U4).map(|i| Item(i as u32)).collect();
-    assert_eq!(*clone_a_view(&e), [Item(0), Item(1), Item(2), Item(3)]);
+/// One step of the iterator of a `&View`, as a `dyn Iterator` calls it: not
+/// inlined into a loop. The end check compares with the length, a constant
+/// here.
+fn next_of_a_static_view<'a>(it: &mut Iter<'a, U8, u64>) -> Option<&'a u64> {
+    it.next()
+}
+
+/// The same from the back, for a run-time length.
+fn next_back_of_a_run_time_length<'a, Cx: Context>(
+    it: &mut Iter<'a, Rows<Cx>, u64>,
+) -> Option<&'a u64> {
+    it.next_back()
+}
+
+#[test]
+fn a_step_of_a_view_iterator_cannot_panic() {
+    assert_ir!(
+        no_panic & calls.len().eq(0) & allocas.len().eq(0),
+        next_of_a_static_view,
+        next_back_of_a_run_time_length::<Grid>
+    );
 }
 
 // ---------------------------------------------------------------------------

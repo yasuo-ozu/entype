@@ -407,20 +407,44 @@ fn views_borrow_the_elements_with_the_length_in_their_type() {
 }
 
 #[test]
-fn a_static_view_is_a_value() {
+fn split_at_on_a_borrowed_array_borrows_the_parts() {
     let a: Array<U5, String> = range(Z, U5).map(|i| i.to_string()).collect();
-    // `split_at` on a borrowed array borrows the parts.
     let r = &a;
     let (head, tail) = r.split_at(U2);
     same_type(head.dim(), U2);
     assert_eq!(tail.as_slice()[0], "2");
-    // A static part is sized: it clones, and moves into an `Array`.
-    let part: Array<U3, String> = a[span(U1, U4)].clone().into();
-    assert_eq!(*part, ["1", "2", "3"]);
-    // With `Copy` elements, it is `Copy`.
-    let b: Array<U4, u32> = [1, 2, 3, 4].into();
-    let copied: View<U2, u32> = b[U2..];
-    assert_eq!(*Array::from(copied), [3, 4]);
+}
+
+#[test]
+#[entype]
+fn a_view_iterates_from_both_ends() {
+    let a: Array<U5, u32> = [1, 2, 3, 4, 5].into();
+    let mut it = (&a).into_iter();
+    assert_eq!(it.len(), 5);
+    assert_eq!((it.next(), it.next_back()), (Some(&1), Some(&5)));
+    assert_eq!(it.len(), 3);
+    assert_eq!(it.clone().collect::<Vec<_>>(), [&2, &3, &4]);
+    assert_eq!(
+        (it.next_back(), it.next(), it.next()),
+        (Some(&4), Some(&2), Some(&3))
+    );
+    assert_eq!((it.next(), it.next_back(), it.len()), (None, None, 0));
+
+    // A run-time length, through `&mut` and back.
+    let n = entype!(4);
+    let mut b: Array<_, u32> = range(Z, n).map(|i| i as u32).collect();
+    for x in &mut b {
+        *x *= 10;
+    }
+    let back: Vec<u32> = (&b).into_iter().rev().copied().collect();
+    assert_eq!(back, [30, 20, 10, 0]);
+
+    let none: Array<U0, u32> = [].into();
+    assert_eq!((&none).into_iter().next(), None);
+
+    // Behind `dyn Iterator`.
+    let erased: &mut dyn Iterator<Item = &u32> = &mut (&a).into_iter();
+    assert_eq!(erased.sum::<u32>(), 15);
 }
 
 /// Counts drops, to check what `IntoIter` drops.

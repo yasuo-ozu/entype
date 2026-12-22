@@ -451,13 +451,13 @@ where
     {
         const {
             assert!(
-                R::USIZE == RN && C::USIZE == CN,
+                R::USIZE == RN && C::USIZE == CN && Prod::<R, C>::USIZE == RN * CN,
                 "the Rust array's lengths are not the `Matrix`'s"
             );
         }
         // SAFETY: `[[T; CN]; RN]` lays out its `RN * CN` elements in a row,
         // row by row, as `[T; RN * CN]` does. `RN` and `CN` are `R` and `C`,
-        // checked above, and the static number `Prod<R, C>` is `R * C`.
+        // and `Prod<R, C>` is `RN * CN`, all checked above.
         let cells = unsafe { Array::cast_from(rows) };
         Matrix {
             rows: R::default(),

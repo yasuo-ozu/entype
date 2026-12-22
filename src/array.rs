@@ -414,7 +414,8 @@ impl<D: Static, T> Array<D, T> {
     ///
     /// `A` is laid out as `[T; D]`: `D` initialized elements of `T`, in index
     /// order. A Rust array of `D` elements is, and so is an array of `R`
-    /// arrays of `C` elements, when `R * C` is `D`.
+    /// arrays of `C` elements, when `R * C` is `D`. The caller checks the
+    /// count: for a zero-sized `T`, the size check cannot see it.
     #[allow(unsafe_code)]
     #[inline(always)]
     pub(crate) unsafe fn cast_from<A>(items: A) -> Self {
@@ -675,7 +676,9 @@ where
     #[allow(unsafe_code)]
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
-        // SAFETY: the array holds `N` elements, the value of the count.
+        const { assert!(same_static_number::<N>(), "no static number for the length") }
+        // SAFETY: the array holds `N` elements, the value of the count,
+        // checked above.
         unsafe { FixedIter::new(self, Default::default()) }
     }
 }
@@ -693,9 +696,18 @@ where
     #[allow(unsafe_code)]
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
+        const { assert!(same_static_number::<N>(), "no static number for the length") }
         // SAFETY: as for `&[T; N]`.
         unsafe { FixedIterMut::new(self, Default::default()) }
     }
+}
+
+/// Whether the static number the table in `build.rs` gives for `N` is `N`.
+const fn same_static_number<const N: usize>() -> bool
+where
+    Const<N>: ToStatic,
+{
+    <<Const<N> as ToStatic>::Output as Static>::USIZE == N
 }
 
 // Serializes as a plain sequence: `D` carries nothing beyond its value, which

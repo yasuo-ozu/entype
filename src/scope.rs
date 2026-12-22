@@ -352,10 +352,11 @@ type LabelForm<S> = CCons<Z, CCons<S, CNil>>;
 /// Why two runs are two contexts: `'h` borrows the place, a local of the block,
 /// so it cannot cover the place's drop at the end of the block, and a label
 /// is live only where `'h` is. Two contexts can be one type only with one
-/// key, and two contexts with one key are never alive together: a block's
+/// key, and the labels of two contexts with one key never meet: a block's
 /// key is one level deeper than those of the blocks around it, so contexts
 /// with one key are side by side, or two runs of one block, or the bodies of
-/// two functions, or of two calls of one function.
+/// two functions, or of two calls of one function, which may both be alive
+/// in a recursion. The points below show why none of these meet.
 ///
 /// - Labels of two side-by-side blocks, or two runs, meet only if one is kept
 ///   past the end of its block, which keeps `'h` live past the place's drop.

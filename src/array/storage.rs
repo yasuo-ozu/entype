@@ -68,12 +68,12 @@ pub trait Cells<T>: Sized {
 
 /// Storage for zero elements.
 #[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy)]
 pub struct Empty<T>([T; 0]);
 
 /// Storage for `2n` elements: a low half of `n`, then a high half of `n`.
 #[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy)]
 pub struct Halves<S> {
     low: S,
     high: S,
@@ -81,7 +81,7 @@ pub struct Halves<S> {
 
 /// Storage for the elements of `R`, then one more `T` at the end.
 #[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy)]
 pub struct Snoc<R, T> {
     rest: R,
     last: T,
@@ -324,8 +324,10 @@ impl<T> Cells<T> for Box<[T]> {
 ///
 /// # Safety
 ///
-/// `U` is laid out as `S`, and the elements of `S` are valid in `U`. Static
-/// storage is laid out as `[T; N]`: the digits' `elements_as_slice` says why.
+/// `U` is laid out as `S`, and the elements of `S` are valid in `U`, the same
+/// count of them: for a zero-sized element, the size check cannot see the
+/// count. Static storage is laid out as `[T; N]`: the digits'
+/// `elements_as_slice` says why.
 #[allow(unsafe_code)]
 #[inline(always)]
 unsafe fn read_as<S, U>(storage: S) -> U {

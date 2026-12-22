@@ -3479,3 +3479,21 @@ mod fail_swap_past_the_end {
         a.swap(U0, U4);
     }
 }
+
+/// Other crates can name the storage of an `Array`, but cannot make one.
+#[subcrate(::entype, should_error = "E0277", should_error = "Default")]
+mod fail_storage_cannot_be_made_outside {
+    use entype::algebra::U3;
+    use entype::nat::Nat;
+
+    fn storage<D: Nat>() -> D::Repr<u8>
+    where
+        D::Repr<u8>: Default,
+    {
+        Default::default()
+    }
+
+    pub fn f() {
+        let _ = storage::<U3>();
+    }
+}

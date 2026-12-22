@@ -392,7 +392,8 @@ per_digit!(StaticInc, N, {
     note = "labeled numbers combine when the order of their contexts' keys is known here; two contexts with one key combine only when they are one type",
     note = "in a generic function the key of a caller's context is not known: name the function's own label where `entype!` makes it, as `entype!(K @ v)`, and state each operation that mixes it with the caller's number `N` in the arguments of `#[entype]`, such as `#[entype(N + K)]`"
 )]
-pub trait NatAdd<Rhs>: Nat + core::ops::Add<Rhs, Output: Nat> {
+// Sealed by `Nat`, and by `ParamSeal` against a `Rhs` of another crate's.
+pub trait NatAdd<Rhs>: Nat + core::ops::Add<Rhs, Output: Nat> + sealed::ParamSeal<Rhs> {
     /// Returns `self + rhs`: the method for `+`.
     ///
     /// # Panics
@@ -875,7 +876,8 @@ per_digit!(StaticBytes, N, {
     note = "labeled numbers combine when the order of their contexts' keys is known here; two contexts with one key combine only when they are one type",
     note = "in a generic function the key of a caller's context is not known, and the arguments of `#[entype]` state `+`, `-`, `*`, `max(..)` and `min(..)` of the caller's number `N` and a label of the function's own, as `#[entype(N + K)]` for `entype!(K @ v)`, but no comparison"
 )]
-pub trait NatCmp<Rhs>: Nat {
+// Sealed by `Nat`, and by `ParamSeal` against a `Rhs` of another crate's.
+pub trait NatCmp<Rhs>: Nat + sealed::ParamSeal<Rhs> {
     /// How the two compare:
     ///
     /// - [`Less`], [`Equal`] or [`Greater`] when the types decide it.

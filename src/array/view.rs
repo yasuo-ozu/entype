@@ -10,7 +10,7 @@ use core::fmt::{self, Debug};
 use core::marker::PhantomData;
 use core::panic::{RefUnwindSafe, UnwindSafe};
 
-use crate::sealed::Elements;
+use crate::sealed::{Elements, TOKEN};
 
 // ---------------------------------------------------------------------------
 // The view
@@ -88,7 +88,7 @@ impl<D: Nat, T> View<D, T> {
     pub(crate) unsafe fn from_raw_parts<'r>(first: *const T, dim: D) -> &'r Self {
         // SAFETY: the caller's promise, and `View` is `repr(transparent)`
         // over the elements that `elements_ptr` points to.
-        unsafe { &*(D::elements_ptr(first, dim) as *const Self) }
+        unsafe { &*(D::elements_ptr(TOKEN, first, dim) as *const Self) }
     }
 
     /// # Safety
@@ -100,7 +100,7 @@ impl<D: Nat, T> View<D, T> {
     #[inline(always)]
     pub(crate) unsafe fn from_raw_parts_mut<'r>(first: *mut T, dim: D) -> &'r mut Self {
         // SAFETY: as for `from_raw_parts`.
-        unsafe { &mut *(D::elements_ptr_mut(first, dim) as *mut Self) }
+        unsafe { &mut *(D::elements_ptr_mut(TOKEN, first, dim) as *mut Self) }
     }
 
     /// Returns the length, as a number of type `D`.
@@ -109,7 +109,7 @@ impl<D: Nat, T> View<D, T> {
     pub fn dim(&self) -> D {
         // SAFETY: every view is made for a number of type `D` (see
         // `from_raw_parts` and `Array`'s `Deref`).
-        unsafe { D::elements_dim(&self.elements) }
+        unsafe { D::elements_dim(TOKEN, &self.elements) }
     }
 
     /// Returns an element or a part, with no check at run time: what `index`
@@ -255,13 +255,13 @@ impl<D: Nat, T> View<D, T> {
     /// the slice's check.
     #[inline(always)]
     pub fn as_slice(&self) -> &[T] {
-        D::elements_as_slice(&self.elements)
+        D::elements_as_slice(TOKEN, &self.elements)
     }
 
     /// The elements, as a mutable slice.
     #[inline(always)]
     pub fn as_mut_slice(&mut self) -> &mut [T] {
-        D::elements_as_mut_slice(&mut self.elements)
+        D::elements_as_mut_slice(TOKEN, &mut self.elements)
     }
 
     /// The elements as std borrows them, with no check at run time. For a

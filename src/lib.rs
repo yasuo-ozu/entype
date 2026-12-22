@@ -111,11 +111,22 @@ pub mod prelude {
 mod sealed {
     pub trait Sealed {}
 
+    /// The elements of a `View` of length `D`, in place.
+    pub type Elements<D, T> = <D as Backing>::Elements<T>;
+
+    /// Every method of `Backing` takes one. Its field is private, so other
+    /// crates cannot make one.
+    pub struct Token(());
+
+    /// The `Token` that this crate passes.
+    pub(crate) const TOKEN: Token = Token(());
+
     /// The seal of `Nat`, and the storage of an `Array`.
     ///
     /// `Nat` has this trait as a supertrait. Only the crate's number types
     /// implement it, one impl each, and other crates cannot name it, so they
-    /// cannot implement `Nat`.
+    /// cannot implement `Nat`. A bound `N: Nat` still lets them name its items,
+    /// as `N::Repr<T>`, but they cannot call its methods without a [`Token`].
     ///
     /// It also picks and builds the storage of an `Array` of that length:
     ///
@@ -125,9 +136,6 @@ mod sealed {
     ///   `alloc`, its storage cannot be built.
     ///
     /// The impls are in `array` (static numbers) and `poly` (labeled numbers).
-    /// The elements of a `View` of length `D`, in place.
-    pub type Elements<D, T> = <D as Backing>::Elements<T>;
-
     #[doc(hidden)]
     pub trait Backing: Sized {
         /// The storage type. It holds exactly this many `T`.
@@ -141,18 +149,19 @@ mod sealed {
         type Elements<T>: ?Sized;
 
         /// Borrows the elements of `storage`, as the [`Elements`] of a `View`.
-        fn repr_as_elements<T>(storage: &Self::Repr<T>) -> &Elements<Self, T>;
+        fn repr_as_elements<T>(_: Token, storage: &Self::Repr<T>) -> &Elements<Self, T>;
 
         /// As `repr_as_elements`, mutably.
-        fn repr_as_elements_mut<T>(storage: &mut Self::Repr<T>) -> &mut Elements<Self, T>;
+        fn repr_as_elements_mut<T>(_: Token, storage: &mut Self::Repr<T>)
+        -> &mut Elements<Self, T>;
 
         /// The [`Elements`] of `dim` elements from `first`: `first` itself for
         /// a static number, and a slice pointer of length `dim` for a labeled
         /// one.
-        fn elements_ptr<T>(first: *const T, dim: Self) -> *const Elements<Self, T>;
+        fn elements_ptr<T>(_: Token, first: *const T, dim: Self) -> *const Elements<Self, T>;
 
         /// As `elements_ptr`, mutably.
-        fn elements_ptr_mut<T>(first: *mut T, dim: Self) -> *mut Elements<Self, T>;
+        fn elements_ptr_mut<T>(_: Token, first: *mut T, dim: Self) -> *mut Elements<Self, T>;
 
         /// Reads back the number of `elements`.
         ///
@@ -162,17 +171,17 @@ mod sealed {
         /// others, a labeled number could get a value that its labels do not
         /// have.
         #[allow(unsafe_code)]
-        unsafe fn elements_dim<T>(elements: &Elements<Self, T>) -> Self;
+        unsafe fn elements_dim<T>(_: Token, elements: &Elements<Self, T>) -> Self;
 
         /// Returns the elements as a slice, in index order.
-        fn elements_as_slice<T>(elements: &Elements<Self, T>) -> &[T];
+        fn elements_as_slice<T>(_: Token, elements: &Elements<Self, T>) -> &[T];
 
         /// Returns the elements as a mutable slice, in index order.
-        fn elements_as_mut_slice<T>(elements: &mut Elements<Self, T>) -> &mut [T];
+        fn elements_as_mut_slice<T>(_: Token, elements: &mut Elements<Self, T>) -> &mut [T];
 
         /// Builds storage of this length. It calls `f` with each index in
         /// `0..value()`, in order.
-        fn repr_from_fn<T>(self, f: impl FnMut(usize) -> T) -> Self::Repr<T>;
+        fn repr_from_fn<T>(self, _: Token, f: impl FnMut(usize) -> T) -> Self::Repr<T>;
 
         /// Like `repr_from_fn`, but writes the storage into `dst` and returns a
         /// reference to it there.
@@ -183,10 +192,11 @@ mod sealed {
         /// uninitialized.
         fn repr_write_from_fn<T>(
             self,
+            _: Token,
             dst: &mut core::mem::MaybeUninit<Self::Repr<T>>,
             f: impl FnMut(usize) -> T,
         ) -> &mut Self::Repr<T> {
-            dst.write(self.repr_from_fn(f))
+            dst.write(self.repr_from_fn(TOKEN, f))
         }
 
         /// Reads back the number that `storage` was built for.
@@ -197,12 +207,15 @@ mod sealed {
         /// `elements_dim`. From any other storage, a labeled number could get a
         /// value that its labels do not have.
         #[allow(unsafe_code)]
-        unsafe fn repr_dim<T>(storage: &Self::Repr<T>) -> Self;
+        unsafe fn repr_dim<T>(_: Token, storage: &Self::Repr<T>) -> Self;
 
         /// The same storage, as it is, with each element in a `MaybeUninit`:
         /// the inline storage read as such, or the same box. Dropping it then
         /// frees a box but drops no element.
-        fn repr_into_uninit<T>(storage: Self::Repr<T>) -> Self::Repr<core::mem::MaybeUninit<T>>;
+        fn repr_into_uninit<T>(
+            _: Token,
+            storage: Self::Repr<T>,
+        ) -> Self::Repr<core::mem::MaybeUninit<T>>;
 
         /// The storage as std holds it, as it is: for a static number, `Ok`
         /// with the Rust array of its elements, laid out as the storage is;
@@ -214,6 +227,7 @@ mod sealed {
         #[cfg(feature = "alloc")]
         #[allow(unsafe_code)]
         unsafe fn repr_into_std<T, const N: usize>(
+            _: Token,
             storage: Self::Repr<T>,
         ) -> Result<[T; N], alloc::boxed::Box<[T]>>;
 
@@ -225,22 +239,30 @@ mod sealed {
         ///
         /// `cells` holds exactly `value()` elements.
         #[allow(unsafe_code)]
-        unsafe fn repr_from_cells<T>(self, cells: impl crate::array::Cells<T>) -> Self::Repr<T> {
+        unsafe fn repr_from_cells<T>(
+            self,
+            _: Token,
+            cells: impl crate::array::Cells<T>,
+        ) -> Self::Repr<T> {
             let mut items = cells.into_items();
             // SAFETY: one item per element, the caller's promise.
-            self.repr_from_fn(|_| unsafe { items.next().unwrap_unchecked() })
+            self.repr_from_fn(TOKEN, |_| unsafe { items.next().unwrap_unchecked() })
         }
 
         /// Builds storage of this length, with a clone of `value` in every
         /// slot.
-        fn repr_repeat<T: Clone>(self, value: T) -> Self::Repr<T> {
-            self.repr_from_fn(|_| value.clone())
+        fn repr_repeat<T: Clone>(self, _: Token, value: T) -> Self::Repr<T> {
+            self.repr_from_fn(TOKEN, |_| value.clone())
         }
 
         /// Collects `items` into storage of this length. Returns `None` unless
         /// there are exactly `value()` items.
         #[allow(unsafe_code)]
-        fn repr_try_from_iter<T>(self, items: impl IntoIterator<Item = T>) -> Option<Self::Repr<T>>
+        fn repr_try_from_iter<T>(
+            self,
+            _: Token,
+            items: impl IntoIterator<Item = T>,
+        ) -> Option<Self::Repr<T>>
         where
             Self: Copy,
         {
@@ -248,13 +270,13 @@ mod sealed {
             let mut items = items.into_iter();
             // Staged through `Option<T>` in storage of this length, so a short
             // iterator is detectable, and a static one allocates nothing.
-            let mut staged: Self::Repr<Option<T>> = self.repr_from_fn(|_| items.next());
+            let mut staged: Self::Repr<Option<T>> = self.repr_from_fn(TOKEN, |_| items.next());
             if items.next().is_some() || staged.iter_mut().any(|slot| slot.is_none()) {
                 return None;
             }
             let mut slots = staged.iter_mut();
             // SAFETY: checked above: one slot per element, and each is `Some`.
-            Some(self.repr_from_fn(|_| unsafe {
+            Some(self.repr_from_fn(TOKEN, |_| unsafe {
                 slots.next().and_then(Option::take).unwrap_unchecked()
             }))
         }
@@ -267,4 +289,16 @@ mod sealed {
     impl<N: crate::nat::Nat> ProofSeal for N {}
     impl ProofSeal for usize {}
     impl ProofSeal for crate::algebra::Inf {}
+
+    /// The seal of `algebra::NatAdd`, `algebra::NatCmp` and
+    /// `iter::RangeStart` on their type parameter `R`, which must be a
+    /// `ProofSeal`. Other crates have no such type of their own, so the
+    /// orphan rules leave them no impl of those traits. A bound such as
+    /// `N: NatCmp<M>` gives `N: ParamSeal<M>`.
+    pub trait ParamSeal<R> {}
+    impl<S: ?Sized, R: ProofSeal> ParamSeal<R> for S {}
+
+    /// The seal of `proof::Within<LB, UB>`: `LB` and `UB` must be
+    /// `ProofSeal`s, as for `ParamSeal`. The impls are in `proof`.
+    pub trait WithinSeal<LB, UB> {}
 }

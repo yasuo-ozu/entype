@@ -1053,6 +1053,64 @@ mod fail_nat_is_sealed {
     }
 }
 
+/// A bound `D: Nat` names the methods of `Backing`, which build and read the
+/// storage of an array, but other crates cannot call them: each takes a
+/// `Token`, which only `entype` can make.
+#[subcrate(
+    ::entype,
+    should_error = "E0061",
+    should_error = "`entype::sealed::Token`"
+)]
+mod fail_backing_needs_a_token {
+    use entype::nat::Nat;
+
+    pub fn build<D: Nat>(d: D) {
+        let _ = d.repr_from_fn(|i| i);
+    }
+}
+
+/// The traits whose type parameter stands for a number are sealed too, also
+/// against an impl with a type of another crate's there, which the orphan
+/// rules allow. Code that skips checks trusts their impls. The private
+/// supertraits that seal them need a number there, or `Inf`.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "`NatCmp` is a \"sealed trait\"",
+    should_error = "`NatAdd` is a \"sealed trait\"",
+    should_error = "`Within` is a \"sealed trait\"",
+    should_error = "`RangeStart` is a \"sealed trait\""
+)]
+mod fail_foreign_parameter_is_sealed {
+    use entype::algebra::{Less, NatAdd, NatCmp, U0, U3, U9};
+    use entype::iter::RangeStart;
+    use entype::proof::Within;
+
+    #[derive(Clone, Copy, Debug)]
+    struct Mine;
+
+    impl NatCmp<Mine> for U3 {
+        type Out = Less;
+    }
+
+    impl Within<U0, Mine> for U9 {}
+
+    impl core::ops::Add<Mine> for U3 {
+        type Output = U3;
+        fn add(self, _: Mine) -> U3 {
+            self
+        }
+    }
+    impl NatAdd<Mine> for U3 {}
+
+    impl RangeStart<Mine> for U3 {
+        type Count = U0;
+        fn bounds(self, _: Mine) -> (usize, usize, U0) {
+            (0, 0, U0)
+        }
+    }
+}
+
 /// No code outside the crate makes a label from a bare `usize`, not even with
 /// `unsafe`: there is no `new_unchecked`. Labels come from `entype!`, and
 /// `same_as` moves a number under a label after a check.

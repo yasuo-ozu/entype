@@ -6,6 +6,7 @@
 use crate::algebra::*;
 use crate::digits::{D0, D1, D2, D3, D4, D5, D6, D7};
 use crate::nat::Static;
+use crate::sealed::{TOKEN, Token};
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
 #[cfg(not(feature = "alloc"))]
@@ -347,59 +348,62 @@ impl crate::sealed::Backing for Z {
     #[cfg(feature = "alloc")]
     #[allow(unsafe_code)]
     #[inline(always)]
-    unsafe fn repr_into_std<T, const N: usize>(storage: Empty<T>) -> Result<[T; N], Box<[T]>> {
+    unsafe fn repr_into_std<T, const N: usize>(
+        _: Token,
+        storage: Empty<T>,
+    ) -> Result<[T; N], Box<[T]>> {
         // SAFETY: `N` is zero, the caller's promise, and `Empty` is laid out
         // as `[T; 0]`.
         Ok(unsafe { read_as(storage) })
     }
 
     #[inline(always)]
-    fn repr_into_uninit<T>(_: Empty<T>) -> Empty<MaybeUninit<T>> {
+    fn repr_into_uninit<T>(_: Token, _: Empty<T>) -> Empty<MaybeUninit<T>> {
         Empty([])
     }
 
-    fn repr_from_fn<T>(self, _: impl FnMut(usize) -> T) -> Empty<T> {
+    fn repr_from_fn<T>(self, _: Token, _: impl FnMut(usize) -> T) -> Empty<T> {
         Empty([])
     }
 
     #[allow(unsafe_code)]
-    unsafe fn repr_dim<T>(_: &Empty<T>) -> Self {
+    unsafe fn repr_dim<T>(_: Token, _: &Empty<T>) -> Self {
         Z
     }
 
     #[inline(always)]
-    fn repr_as_elements<T>(storage: &Empty<T>) -> &Empty<T> {
+    fn repr_as_elements<T>(_: Token, storage: &Empty<T>) -> &Empty<T> {
         storage
     }
 
     #[inline(always)]
-    fn repr_as_elements_mut<T>(storage: &mut Empty<T>) -> &mut Empty<T> {
+    fn repr_as_elements_mut<T>(_: Token, storage: &mut Empty<T>) -> &mut Empty<T> {
         storage
     }
 
     #[inline(always)]
-    fn elements_ptr<T>(first: *const T, _: Self) -> *const Empty<T> {
+    fn elements_ptr<T>(_: Token, first: *const T, _: Self) -> *const Empty<T> {
         first.cast()
     }
 
     #[inline(always)]
-    fn elements_ptr_mut<T>(first: *mut T, _: Self) -> *mut Empty<T> {
+    fn elements_ptr_mut<T>(_: Token, first: *mut T, _: Self) -> *mut Empty<T> {
         first.cast()
     }
 
     #[allow(unsafe_code)]
     #[inline(always)]
-    unsafe fn elements_dim<T>(_: &Empty<T>) -> Self {
+    unsafe fn elements_dim<T>(_: Token, _: &Empty<T>) -> Self {
         Z
     }
 
     #[inline(always)]
-    fn elements_as_slice<T>(_: &Empty<T>) -> &[T] {
+    fn elements_as_slice<T>(_: Token, _: &Empty<T>) -> &[T] {
         &[]
     }
 
     #[inline(always)]
-    fn elements_as_mut_slice<T>(_: &mut Empty<T>) -> &mut [T] {
+    fn elements_as_mut_slice<T>(_: Token, _: &mut Empty<T>) -> &mut [T] {
         &mut []
     }
 }
@@ -410,7 +414,7 @@ fn repr_from_offset<N: crate::sealed::Backing, T>(
     offset: usize,
     f: &mut impl FnMut(usize) -> T,
 ) -> N::Repr<T> {
-    n.repr_from_fn(|index| f(offset + index))
+    n.repr_from_fn(TOKEN, |index| f(offset + index))
 }
 
 /// The first `len` elements written from `first`. Dropping it drops them, so a
@@ -479,6 +483,7 @@ macro_rules! digit_lengths {
             #[allow(unsafe_code)]
             #[inline(always)]
             unsafe fn repr_into_std<T, const LEN: usize>(
+                _: Token,
                 storage: Self::Repr<T>,
             ) -> Result<[T; LEN], Box<[T]>> {
                 // SAFETY: `LEN` is this number, the caller's promise, and the
@@ -488,7 +493,7 @@ macro_rules! digit_lengths {
 
             #[allow(unsafe_code)]
             #[inline(always)]
-            fn repr_into_uninit<T>(storage: Self::Repr<T>) -> Self::Repr<MaybeUninit<T>> {
+            fn repr_into_uninit<T>(_: Token, storage: Self::Repr<T>) -> Self::Repr<MaybeUninit<T>> {
                 // SAFETY: as for `elements_as_slice`, the storage of `T` is
                 // laid out as `[T; LEN]`, and that of `MaybeUninit<T>` as
                 // `[MaybeUninit<T>; LEN]`: the same, as `MaybeUninit<T>` has
@@ -497,32 +502,32 @@ macro_rules! digit_lengths {
             }
 
             #[inline(always)]
-            fn repr_as_elements<T>(storage: &Self::Repr<T>) -> &crate::sealed::Elements<Self, T> {
+            fn repr_as_elements<T>(_: Token, storage: &Self::Repr<T>) -> &crate::sealed::Elements<Self, T> {
                 storage
             }
 
             #[inline(always)]
-            fn repr_as_elements_mut<T>(storage: &mut Self::Repr<T>) -> &mut crate::sealed::Elements<Self, T> {
+            fn repr_as_elements_mut<T>(_: Token, storage: &mut Self::Repr<T>) -> &mut crate::sealed::Elements<Self, T> {
                 storage
             }
 
             #[inline(always)]
-            fn elements_ptr<T>(first: *const T, _: Self) -> *const crate::sealed::Elements<Self, T> {
+            fn elements_ptr<T>(_: Token, first: *const T, _: Self) -> *const crate::sealed::Elements<Self, T> {
                 first.cast()
             }
 
             #[inline(always)]
-            fn elements_ptr_mut<T>(first: *mut T, _: Self) -> *mut crate::sealed::Elements<Self, T> {
+            fn elements_ptr_mut<T>(_: Token, first: *mut T, _: Self) -> *mut crate::sealed::Elements<Self, T> {
                 first.cast()
             }
 
             #[allow(unsafe_code)]
             #[inline(always)]
-            unsafe fn elements_dim<T>(_: &crate::sealed::Elements<Self, T>) -> Self {
+            unsafe fn elements_dim<T>(_: Token, _: &crate::sealed::Elements<Self, T>) -> Self {
                 Self::default()
             }
 
-            fn repr_from_fn<T>(self, mut f: impl FnMut(usize) -> T) -> Self::Repr<T> {
+            fn repr_from_fn<T>(self, _: Token, mut f: impl FnMut(usize) -> T) -> Self::Repr<T> {
                 // Fails to build if the length does not fit in a `usize`.
                 let _: usize = digit_len!(N; $($extra)*);
                 let width = N::USIZE;
@@ -545,13 +550,14 @@ macro_rules! digit_lengths {
 
             #[allow(unsafe_code)]
             #[inline(always)]
-            unsafe fn repr_dim<T>(_: &Self::Repr<T>) -> Self {
+            unsafe fn repr_dim<T>(_: Token, _: &Self::Repr<T>) -> Self {
                 Self::default()
             }
 
             #[allow(unsafe_code)]
             fn repr_write_from_fn<T>(
                 self,
+                _: Token,
                 dst: &mut MaybeUninit<Self::Repr<T>>,
                 f: impl FnMut(usize) -> T,
             ) -> &mut Self::Repr<T> {
@@ -567,7 +573,7 @@ macro_rules! digit_lengths {
 
             #[allow(unsafe_code)]
             #[inline(always)]
-            fn elements_as_slice<T>(storage: &crate::sealed::Elements<Self, T>) -> &[T] {
+            fn elements_as_slice<T>(_: Token, storage: &crate::sealed::Elements<Self, T>) -> &[T] {
                 // SAFETY: `Static` is sealed, so `N` is `Z` or a digit, and no
                 // other crate can implement `Backing` for them: this storage is
                 // built only from `Empty`, `Halves` and `Snoc`. Those are
@@ -587,7 +593,7 @@ macro_rules! digit_lengths {
 
             #[allow(unsafe_code)]
             #[inline(always)]
-            fn elements_as_mut_slice<T>(storage: &mut crate::sealed::Elements<Self, T>) -> &mut [T] {
+            fn elements_as_mut_slice<T>(_: Token, storage: &mut crate::sealed::Elements<Self, T>) -> &mut [T] {
                 // SAFETY: as for `elements_as_slice`, through a unique borrow.
                 unsafe {
                     core::slice::from_raw_parts_mut(

@@ -2118,7 +2118,9 @@ where
     message = "`{Self}` does not show that it is at most `{B}`",
     note = "use a proof `InRange` within those bounds, or a number whose type lies in them"
 )]
-pub trait RangeStart<B>: Copy + crate::sealed::Sealed {
+// Sealed by `Sealed`, and by `ParamSeal` against a `B` of another crate's:
+// `range` trusts the count.
+pub trait RangeStart<B>: Copy + crate::sealed::Sealed + crate::sealed::ParamSeal<B> {
     /// The type of the count, `B - start`.
     type Count: Nat;
     /// The first number, the end, and the count.

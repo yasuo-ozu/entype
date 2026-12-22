@@ -56,6 +56,7 @@ use crate::nat::Nat;
 use crate::nat::Static;
 use crate::nat::{Const, ToStatic};
 use crate::proof::Within;
+use crate::sealed::TOKEN;
 
 mod storage;
 mod view;
@@ -122,7 +123,7 @@ impl<D: Nat, T> Array<D, T> {
     /// [`FixedIterator`](crate::iter::FixedIterator).
     pub(crate) fn build(dim: D, f: impl FnMut(usize) -> T) -> Self {
         Self {
-            storage: dim.repr_from_fn(f),
+            storage: dim.repr_from_fn(TOKEN, f),
         }
     }
 
@@ -144,7 +145,7 @@ impl<D: Nat, T> Array<D, T> {
         // initializes the array.
         unsafe {
             let storage = &mut *(&raw mut (*ptr).storage).cast::<MaybeUninit<Repr<D, T>>>();
-            dim.repr_write_from_fn(storage, f);
+            dim.repr_write_from_fn(TOKEN, storage, f);
             dst.assume_init_mut()
         }
     }
@@ -160,7 +161,7 @@ impl<D: Nat, T> Array<D, T> {
         debug_assert_eq!(dim.value(), self.len());
         Array {
             // SAFETY: `dim` holds this array's length, the caller's promise.
-            storage: unsafe { dim.repr_from_cells(self.storage) },
+            storage: unsafe { dim.repr_from_cells(TOKEN, self.storage) },
         }
     }
 
@@ -171,7 +172,7 @@ impl<D: Nat, T> Array<D, T> {
         // SAFETY: for a labeled `D`, every constructor gives the box as many
         // elements as `D`'s value, and nothing changes its length after. A
         // static `D`'s storage has that many by its type.
-        unsafe { D::repr_dim(&self.storage) }
+        unsafe { D::repr_dim(TOKEN, &self.storage) }
     }
 
     /// Adds `value` at the end. Returns an array of length `D + 1`.
@@ -301,7 +302,7 @@ impl<D: Nat, T> Array<D, T> {
             )
         }
         // SAFETY: for a static length, `N` is its value, checked above.
-        unsafe { D::repr_into_std(self.storage) }
+        unsafe { D::repr_into_std(TOKEN, self.storage) }
     }
 }
 
@@ -450,7 +451,7 @@ impl<D: Nat, T> core::ops::Deref for Array<D, T> {
 
     #[inline(always)]
     fn deref(&self) -> &View<D, T> {
-        View::from_elements(D::repr_as_elements(&self.storage))
+        View::from_elements(D::repr_as_elements(TOKEN, &self.storage))
     }
 }
 
@@ -458,7 +459,7 @@ impl<D: Nat, T> core::ops::Deref for Array<D, T> {
 impl<D: Nat, T> core::ops::DerefMut for Array<D, T> {
     #[inline(always)]
     fn deref_mut(&mut self) -> &mut View<D, T> {
-        View::from_elements_mut(D::repr_as_elements_mut(&mut self.storage))
+        View::from_elements_mut(D::repr_as_elements_mut(TOKEN, &mut self.storage))
     }
 }
 
@@ -521,7 +522,7 @@ impl<D: Nat, T> IntoIter<D, T> {
     /// only as `MaybeUninit`s, never as `T`s.
     #[inline(always)]
     fn base(&mut self) -> *mut T {
-        D::elements_as_mut_slice(D::repr_as_elements_mut(&mut self.storage))
+        D::elements_as_mut_slice(TOKEN, D::repr_as_elements_mut(TOKEN, &mut self.storage))
             .as_mut_ptr()
             .cast::<T>()
     }
@@ -611,7 +612,7 @@ impl<D: Nat, T> IntoFixedIterator for Array<D, T> {
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
         let dim = self.dim();
         IntoIter {
-            storage: D::repr_into_uninit(self.storage),
+            storage: D::repr_into_uninit(TOKEN, self.storage),
             front: 0,
             back: dim.value(),
             dim,
@@ -721,7 +722,7 @@ impl<'de, N: Static, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Arr
         let elements = <alloc::vec::Vec<T> as serde::Deserialize>::deserialize(deserializer)?;
         let len = elements.len();
         let dim = N::default();
-        let storage = dim.repr_try_from_iter(elements).ok_or_else(|| {
+        let storage = dim.repr_try_from_iter(TOKEN, elements).ok_or_else(|| {
             De::Error::custom(format_args!(
                 "{len} elements do not match this Array's static length"
             ))

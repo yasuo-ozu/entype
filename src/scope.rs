@@ -694,9 +694,10 @@ impl<B, A> Rewrite<'_, B, A> {
         Subst<D, B, A>: Nat,
     {
         if D::STATIC.is_some() {
-            // SAFETY: `NatSubst` is sealed, and its only impl for a number
-            // whose type fixes the value is the one for static numbers, which
-            // have no labels: `Subst<D, B, A>` is `D`.
+            // SAFETY: `D::STATIC` is `Some`, so `D` is a static number.
+            // `NatSubst` has an impl for every static number, with any `B` and
+            // `A`, so coherence allows no other impl for `D`, in this crate or
+            // another. That impl gives `Subst<D, B, A>` as `D`.
             return unsafe { same_type(array) };
         }
         let dim = self.number(array.dim());

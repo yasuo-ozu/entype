@@ -392,7 +392,8 @@ per_digit!(StaticInc, N, {
     note = "labeled numbers combine when the order of their contexts' keys is known here; two contexts with one key combine only when they are one type",
     note = "in a generic function the key of a caller's context is not known: name the function's own label where `entype!` makes it, as `entype!(K @ v)`, and state each operation that mixes it with the caller's number `N` in the arguments of `#[entype]`, such as `#[entype(N + K)]`"
 )]
-pub trait NatAdd<Rhs>: Nat + core::ops::Add<Rhs, Output: Nat> {
+// Sealed by `Nat`, and by `ParamSeal` against a `Rhs` of another crate's.
+pub trait NatAdd<Rhs>: Nat + core::ops::Add<Rhs, Output: Nat> + sealed::ParamSeal<Rhs> {
     /// Returns `self + rhs`: the method for `+`.
     ///
     /// # Panics
@@ -875,7 +876,8 @@ per_digit!(StaticBytes, N, {
     note = "labeled numbers combine when the order of their contexts' keys is known here; two contexts with one key combine only when they are one type",
     note = "in a generic function the key of a caller's context is not known, and the arguments of `#[entype]` state `+`, `-`, `*`, `max(..)` and `min(..)` of the caller's number `N` and a label of the function's own, as `#[entype(N + K)]` for `entype!(K @ v)`, but no comparison"
 )]
-pub trait NatCmp<Rhs>: Nat {
+// Sealed by `Nat`, and by `ParamSeal` against a `Rhs` of another crate's.
+pub trait NatCmp<Rhs>: Nat + sealed::ParamSeal<Rhs> {
     /// How the two compare:
     ///
     /// - [`Less`], [`Equal`] or [`Greater`] when the types decide it.
@@ -885,12 +887,16 @@ pub trait NatCmp<Rhs>: Nat {
 
     /// Compares the values and returns the result as `Out`. `Rhs` must be a
     /// number, because [`Inf`] has no value.
+    #[allow(unsafe_code)]
     fn cmp(self, rhs: Rhs) -> Self::Out
     where
         Rhs: Nat,
     {
-        Self::Out::from_ordering(self.value().cmp(&rhs.value()))
-            .expect("the type-level comparison agrees with the values")
+        let ordering = self.value().cmp(&rhs.value());
+        // SAFETY: `Out` is what the types decide about the two numbers, and
+        // each value is what its type says, so the values compare as `Out`
+        // allows. `Rhs: Nat` keeps this to the crate's own numbers.
+        unsafe { Self::Out::from_ordering(ordering).unwrap_unchecked() }
     }
 }
 

@@ -679,7 +679,7 @@ mod fail_from_array_of_another_length {
 #[subcrate(
     ::entype,
     should_error = "E0277",
-    should_error = "cannot be indexed",
+    should_error = "does not show that a number lies in",
     should_spanned = "a[p]"
 )]
 mod fail_index_by_lower_bound_only {
@@ -792,7 +792,7 @@ mod fail_take_more_than_count {
 #[subcrate(
     ::entype,
     should_error = "E0277",
-    should_error = "cannot be indexed",
+    should_error = "does not show that a number lies in",
     should_spanned = "a[i]"
 )]
 mod fail_index_by_unordered_label {
@@ -814,7 +814,7 @@ mod fail_index_by_unordered_label {
 #[subcrate(
     ::entype,
     should_error = "E0277",
-    should_error = "cannot be indexed",
+    should_error = "does not show that a number lies in",
     should_spanned = "a[p]"
 )]
 mod fail_index_by_le_proof {
@@ -839,7 +839,7 @@ mod fail_index_by_le_proof {
 #[subcrate(
     ::entype,
     should_error = "E0277",
-    should_error = "cannot be indexed",
+    should_error = "does not show that a number lies in",
     should_spanned = "b[at]"
 )]
 mod fail_position_in_another_length {
@@ -1053,6 +1053,64 @@ mod fail_nat_is_sealed {
     }
 }
 
+/// A bound `D: Nat` names the methods of `Backing`, which build and read the
+/// storage of an array, but other crates cannot call them: each takes a
+/// `Token`, which only `entype` can make.
+#[subcrate(
+    ::entype,
+    should_error = "E0061",
+    should_error = "`entype::sealed::Token`"
+)]
+mod fail_backing_needs_a_token {
+    use entype::nat::Nat;
+
+    pub fn build<D: Nat>(d: D) {
+        let _ = d.repr_from_fn(|i| i);
+    }
+}
+
+/// The traits whose type parameter stands for a number are sealed too, also
+/// against an impl with a type of another crate's there, which the orphan
+/// rules allow. Code that skips checks trusts their impls. The private
+/// supertraits that seal them need a number there, or `Inf`.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "`NatCmp` is a \"sealed trait\"",
+    should_error = "`NatAdd` is a \"sealed trait\"",
+    should_error = "`Within` is a \"sealed trait\"",
+    should_error = "`RangeStart` is a \"sealed trait\""
+)]
+mod fail_foreign_parameter_is_sealed {
+    use entype::algebra::{Less, NatAdd, NatCmp, U0, U3, U9};
+    use entype::iter::RangeStart;
+    use entype::proof::Within;
+
+    #[derive(Clone, Copy, Debug)]
+    struct Mine;
+
+    impl NatCmp<Mine> for U3 {
+        type Out = Less;
+    }
+
+    impl Within<U0, Mine> for U9 {}
+
+    impl core::ops::Add<Mine> for U3 {
+        type Output = U3;
+        fn add(self, _: Mine) -> U3 {
+            self
+        }
+    }
+    impl NatAdd<Mine> for U3 {}
+
+    impl RangeStart<Mine> for U3 {
+        type Count = U0;
+        fn bounds(self, _: Mine) -> (usize, usize, U0) {
+            (0, 0, U0)
+        }
+    }
+}
+
 /// No code outside the crate makes a label from a bare `usize`, not even with
 /// `unsafe`: there is no `new_unchecked`. Labels come from `entype!`, and
 /// `same_as` moves a number under a label after a check.
@@ -1189,6 +1247,40 @@ mod fail_range_unordered_labels {
         let n = entype!(2);
         let m = entype!(5);
         let _ = range(n, m);
+    }
+}
+
+/// 3 columns and 2 rows differ by type: `dot` takes a matrix whose rows have
+/// the type of the columns.
+#[subcrate(
+    ::entype,
+    should_error = "E0308",
+    should_error = "expected `&Matrix<D3<Z>, _, usize>`"
+)]
+mod fail_dot_of_unequal_inner_sizes {
+    use entype::algebra::{U2, U3};
+    use entype::matrix::Matrix;
+
+    pub fn f() {
+        let a = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| r + c);
+        let b = Matrix::from_fn_with(U2::default(), U2::default(), |r, c| r * c);
+        let _ = a.dot(&b);
+    }
+}
+
+/// Two labels are two numbers, even with equal values: `dot` needs them shown
+/// equal on purpose first, as with `if_equal`.
+#[subcrate(::entype, should_error = "E0308")]
+mod fail_dot_of_two_labels {
+    use entype::entype;
+    use entype::matrix::Matrix;
+
+    #[entype]
+    pub fn f(x: usize, y: usize) {
+        let rows = entype!(x);
+        let cols = entype!(y);
+        let m = Matrix::from_fn_with(rows, cols, |r, c| r + c);
+        let _ = m.dot(&m);
     }
 }
 
@@ -3154,5 +3246,254 @@ mod fail_operator_usize {
     pub fn f(v: usize) -> usize {
         let n = entype!(v);
         (n + 1usize).value()
+    }
+}
+
+/// A 2×3 matrix takes 6 items, by type, and a range of 5 is refused.
+#[subcrate(
+    ::entype,
+    should_error = "E0271",
+    should_error = "expected `D6<Z>`, found `D5<Z>`"
+)]
+mod fail_shape_of_the_wrong_count {
+    use entype::algebra::{U2, U3, U5, Z};
+    use entype::iter::range;
+    use entype::matrix::Matrix;
+
+    pub fn f() {
+        let _ = Matrix::shape(U2::default(), U3::default(), range(Z, U5::default()));
+    }
+}
+
+/// A 2×3 matrix has 2 diagonal cells, by type, and 3 items are refused.
+#[subcrate(
+    ::entype,
+    should_error = "E0271",
+    should_error = "expected `D2<Z>`, found `D3<Z>`"
+)]
+mod fail_from_diag_of_the_wrong_count {
+    use entype::algebra::{U2, U3, Z};
+    use entype::iter::range;
+    use entype::matrix::Matrix;
+
+    pub fn f() {
+        let _ = Matrix::from_diag(U2::default(), U3::default(), range(Z, U3::default()));
+    }
+}
+
+/// Two labels are two unrelated numbers, so the smaller is not known.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "cannot take the smaller of"
+)]
+mod fail_from_diag_of_unrelated_labels {
+    use entype::algebra::Z;
+    use entype::entype;
+    use entype::iter::range;
+    use entype::matrix::Matrix;
+
+    #[entype]
+    pub fn f() {
+        let r = entype!(2);
+        let c = entype!(3);
+        let _ = Matrix::from_diag(r, c, range(Z, r));
+    }
+}
+
+/// A 2×3 matrix collects 6 items, by type, and a range of 5 is refused.
+#[subcrate(
+    ::entype,
+    should_error = "E0271",
+    should_error = "expected `D5<Z>`, found `D6<Z>`"
+)]
+mod fail_collect_a_matrix_of_the_wrong_count {
+    use entype::algebra::{U2, U3, U5, Z};
+    use entype::iter::{FixedIterator, range};
+    use entype::matrix::Matrix;
+
+    pub fn f() {
+        let _: Matrix<U2, U3, usize> = range(Z, U5::default()).collect();
+    }
+}
+
+/// 2×3 is 6 cells and 2×2 is 4, by type, so the reshape is refused.
+#[subcrate(
+    ::entype,
+    should_error = "E0271",
+    should_error = "expected `D6<Z>`, found `D4<Z>`"
+)]
+mod fail_reshape_to_another_count {
+    use entype::algebra::{U2, U3};
+    use entype::matrix::Matrix;
+
+    pub fn f() {
+        let m: Matrix<U2, U3, i32> = Matrix::new([[1, 2, 3], [4, 5, 6]]);
+        let _ = m.reshape(U2::default(), U2::default());
+    }
+}
+
+/// A 2×3 matrix has rows 0 and 1, so row 2 is refused by type.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "does not show that a number lies in `Z..D2<Z>`"
+)]
+mod fail_matrix_at_a_row_out_of_range {
+    use entype::algebra::{U0, U2, U3};
+    use entype::matrix::Matrix;
+
+    pub fn f(m: &Matrix<U2, U3, i32>) -> i32 {
+        *m.at(U2, U0)
+    }
+}
+
+/// Indexing checks by type too: a 2×3 matrix has no column 3.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "does not show that a number lies in `Z..D3<Z>`"
+)]
+mod fail_matrix_index_a_column_out_of_range {
+    use entype::algebra::{U0, U2, U3};
+    use entype::matrix::Matrix;
+
+    pub fn f(m: &Matrix<U2, U3, i32>) -> i32 {
+        m[(U0, U3)]
+    }
+}
+
+/// A plain `usize` is no index of an array: it would need a check at run
+/// time. The note says how to make the evidence on purpose.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "`{integer}` does not show that a number lies in `Z..D3<Z>`",
+    should_error = "i.below(n)"
+)]
+mod fail_array_index_by_a_plain_usize {
+    use entype::algebra::U3;
+    use entype::array::Array;
+
+    pub fn f(a: &Array<U3, i32>) -> i32 {
+        a[0]
+    }
+}
+
+/// A `&mut View` borrows the array mutably, as `&mut [T]` does.
+#[subcrate(::entype, should_error = "E0502")]
+mod fail_array_used_while_a_view_borrows_it {
+    use entype::algebra::{U0, U3};
+    use entype::array::Array;
+
+    pub fn f(a: &mut Array<U3, i32>) -> i32 {
+        let r = a.get_mut(..);
+        let x = a[U0];
+        r[U0] = 1;
+        x
+    }
+}
+
+/// `get(U6..)` on a view of 3 starts past the end, by type.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "cannot `get` by `std::ops::RangeFrom<D6<Z>>`"
+)]
+mod fail_get_from_past_the_end {
+    use entype::algebra::{U3, U6};
+    use entype::array::Array;
+
+    pub fn f(a: &Array<U3, i32>) -> usize {
+        a.get(U6..).len()
+    }
+}
+
+/// `span(U3, U1)` ends before it starts: `1 - 3` is not a number.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "cannot subtract `D3<Z>`"
+)]
+mod fail_span_that_ends_before_it_starts {
+    use entype::algebra::{U1, U3};
+    use entype::array::{Array, span};
+
+    pub fn f(a: &Array<U3, i32>) -> usize {
+        a.get(span(U3, U1)).len()
+    }
+}
+
+/// A Rust array longer than 1024 has no static number, so it is not an
+/// `IntoFixedIterator`.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "the trait bound `[u8; 1025]: IntoFixedIterator` is not satisfied"
+)]
+mod fail_a_rust_array_longer_than_1024 {
+    use entype::iter::IntoFixedIterator;
+
+    pub fn f() {
+        let _ = IntoFixedIterator::into_fixed_iter([0u8; 1025]);
+    }
+}
+
+/// An `Array` moves out only into a Rust array of its own length.
+#[subcrate(
+    ::entype,
+    should_error = "E0080",
+    should_error = "the `Array`'s length is not the Rust array's"
+)]
+mod fail_into_std_of_another_length {
+    use entype::algebra::U3;
+    use entype::array::Array;
+
+    pub fn f(a: Array<U3, i32>) -> Result<[i32; 2], Box<[i32]>> {
+        a.into_std()
+    }
+}
+
+/// A view borrows only as a Rust array of its own length.
+#[subcrate(
+    ::entype,
+    should_error = "E0080",
+    should_error = "the view's length is not the Rust array's"
+)]
+mod fail_as_std_of_another_length {
+    use entype::algebra::U3;
+    use entype::array::View;
+
+    pub fn f(v: &View<U3, i32>) -> Result<&[i32; 4], &[i32]> {
+        v.as_std()
+    }
+}
+
+/// `swap` takes only indices the types put below the length.
+#[subcrate(::entype, should_error = "E0277")]
+mod fail_swap_past_the_end {
+    use entype::algebra::{U0, U4};
+    use entype::array::Array;
+
+    pub fn f(a: &mut Array<U4, i32>) {
+        a.swap(U0, U4);
+    }
+}
+
+/// Other crates can name the storage of an `Array`, but cannot make one.
+#[subcrate(::entype, should_error = "E0277", should_error = "Default")]
+mod fail_storage_cannot_be_made_outside {
+    use entype::algebra::U3;
+    use entype::nat::Nat;
+
+    fn storage<D: Nat>() -> D::Repr<u8>
+    where
+        D::Repr<u8>: Default,
+    {
+        Default::default()
+    }
+
+    pub fn f() {
+        let _ = storage::<U3>();
     }
 }

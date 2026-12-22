@@ -350,16 +350,15 @@ impl<LB, N, UB, DL, DU> crate::sealed::Sealed for InRange<LB, N, UB, DL, DU> {}
 /// This trait is sealed, so only this crate implements it. The uses above rely
 /// on that.
 ///
-#[cfg_attr(
-    feature = "alloc",
-    doc = "[array-split-at]: crate::array::Array::split_at"
-)]
-#[cfg_attr(not(feature = "alloc"), doc = "[array-split-at]: crate::array")]
+#[doc = "[array-split-at]: crate::array::View::split_at"]
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not show that a number lies in `{LB}..{UB}`",
-    note = "use a proof `InRange` within those bounds, or a number whose type lies in them"
+    note = "use a proof `InRange` within those bounds, or a number whose type lies in them",
+    note = "to check a `usize` at run time, make the proof on purpose, as `i.below(n)`"
 )]
-pub trait Within<LB, UB>: Evidence {}
+// Sealed by `Evidence` and by `WithinSeal`, which needs both bounds to be
+// numbers or `Inf`: the orphan rules alone allow a bound of another crate's.
+pub trait Within<LB, UB>: Evidence + crate::sealed::WithinSeal<LB, UB> {}
 
 /// Evidence about one number, such as a [`Within`]. [`n`](Self::n) returns
 /// that number.
@@ -401,6 +400,15 @@ where
 {
 }
 
+// The seal of `Within`, which the bounds of each `Within` impl prove: the
+// lower bound is a number, and `NatCmp`'s seal gives the upper one.
+impl<LB, N, UB, DL, DU, LB2, UB2> crate::sealed::WithinSeal<LB2, UB2> for InRange<LB, N, UB, DL, DU>
+where
+    LB2: crate::sealed::ProofSeal,
+    UB: crate::sealed::ParamSeal<UB2>,
+{
+}
+
 // A proof with no upper bound, as `at_least` gives: it shows `Within<_, Inf>`
 // only.
 #[diagnostic::do_not_recommend]
@@ -429,6 +437,11 @@ macro_rules! within_by_type {
             LB: Nat + NatCmp<$t>,
             Compare<LB, $t>: IsAtMost,
             Compare<$t, UB>: IsLess,
+        {}
+        impl<$($g)* LB, UB> crate::sealed::WithinSeal<LB, UB> for $t
+        where
+            LB: crate::sealed::ProofSeal,
+            $t: crate::sealed::ParamSeal<UB>,
         {}
         impl<$($g)*> Evidence for $t
         where

@@ -32,6 +32,7 @@ use crate::algebra::{NatCmp, NatInc, NatMax, NatMin, U1};
 #[cfg(feature = "alloc")]
 use crate::array::Cells;
 use crate::nat::{Nat, Static};
+use crate::sealed::Token;
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
 use core::fmt::{Debug, Display};
@@ -271,7 +272,7 @@ impl<C, T: Form, R: CmpPolyLhs<C, T>> NatCmp<R> for Poly<C, T> {
     note = "in a generic function the key of a caller's context is not known, and the arguments of `#[entype]` state `+`, `-`, `*`, `max(..)` and `min(..)` of the caller's number `N` and a label of the function's own, as `#[entype(N + K)]` for `entype!(K @ v)`, but no comparison",
     note = "two contexts with one key combine only when they are one type"
 )]
-pub trait CmpPolyLhs<C, T>: crate::sealed::Sealed {
+pub trait CmpPolyLhs<C, T>: crate::sealed::ProofSeal {
     /// The ordering.
     type Out: crate::algebra::Ordering;
 }
@@ -279,8 +280,9 @@ pub trait CmpPolyLhs<C, T>: crate::sealed::Sealed {
 // pair of contexts, then the forms compared as the join says, with no step in
 // between that names a context. The same join goal as arithmetic
 // (`form::JoinPair`), so a function that adds and compares numbers of two
-// contexts proves their join once.
-impl<C, T, C2, T2> CmpPolyLhs<C, T> for Poly<C2, T2>
+// contexts proves their join once. `T2: Form` makes `Self` a number, for the
+// seal.
+impl<C, T, C2, T2: Form> CmpPolyLhs<C, T> for Poly<C2, T2>
 where
     (C, C2): form::JoinPair,
     <(C, C2) as form::JoinPair>::How: CmpPolys<C, T, C2, T2>,
@@ -404,29 +406,132 @@ where
 // The array representation
 // ---------------------------------------------------------------------------
 
+/// Fails when the code is built, if it builds an array of a labeled length
+/// without `alloc`.
+#[cfg(not(feature = "alloc"))]
+struct NeedsAlloc<T>(core::marker::PhantomData<T>);
+
+#[cfg(not(feature = "alloc"))]
+impl<T> NeedsAlloc<T> {
+    const ERROR: () = panic!("an `Array` of a labeled length needs the `alloc` feature");
+}
+
+// The elements of a view of a labeled length, with or without `alloc`: `[T]`,
+// whose length is the value.
+macro_rules! poly_elements {
+    () => {
+        #[inline(always)]
+        fn elements_ptr<T>(_: Token, first: *const T, dim: Self) -> *const [T] {
+            core::ptr::slice_from_raw_parts(first, dim.value)
+        }
+
+        #[inline(always)]
+        fn elements_ptr_mut<T>(_: Token, first: *mut T, dim: Self) -> *mut [T] {
+            core::ptr::slice_from_raw_parts_mut(first, dim.value)
+        }
+
+        #[allow(unsafe_code)]
+        #[inline(always)]
+        unsafe fn elements_dim<T>(_: Token, elements: &[T]) -> Self {
+            Poly::trusted(elements.len())
+        }
+
+        #[inline(always)]
+        fn elements_as_slice<T>(_: Token, elements: &[T]) -> &[T] {
+            elements
+        }
+
+        #[inline(always)]
+        fn elements_as_mut_slice<T>(_: Token, elements: &mut [T]) -> &mut [T] {
+            elements
+        }
+    };
+}
+
+/// Without `alloc`, a labeled number has storage that cannot be built. Its
+/// views need no allocator: they are `[T]`.
+#[cfg(not(feature = "alloc"))]
+impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
+    type Repr<T> = crate::array::Unallocated<T>;
+    type Elements<T> = [T];
+
+    fn repr_from_fn<T>(self, _: Token, _: impl FnMut(usize) -> T) -> Self::Repr<T> {
+        #[allow(clippy::let_unit_value)]
+        let () = NeedsAlloc::<T>::ERROR;
+        unreachable!("`NeedsAlloc::ERROR` fails when the code is built")
+    }
+
+    #[allow(unsafe_code)]
+    unsafe fn repr_dim<T>(_: Token, storage: &Self::Repr<T>) -> Self {
+        storage.absurd()
+    }
+
+    fn repr_as_elements<T>(_: Token, storage: &Self::Repr<T>) -> &[T] {
+        storage.absurd()
+    }
+
+    fn repr_as_elements_mut<T>(_: Token, storage: &mut Self::Repr<T>) -> &mut [T] {
+        storage.absurd()
+    }
+
+    fn repr_into_uninit<T>(
+        _: Token,
+        storage: Self::Repr<T>,
+    ) -> Self::Repr<core::mem::MaybeUninit<T>> {
+        storage.absurd()
+    }
+
+    poly_elements!();
+}
+
 #[cfg(feature = "alloc")]
 impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
     type Repr<T> = Box<[T]>;
+    type Elements<T> = [T];
 
-    fn repr_from_fn<T>(self, f: impl FnMut(usize) -> T) -> Box<[T]> {
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    unsafe fn repr_into_std<T, const N: usize>(
+        _: Token,
+        storage: Box<[T]>,
+    ) -> Result<[T; N], Box<[T]>> {
+        Err(storage)
+    }
+
+    fn repr_from_fn<T>(self, _: Token, f: impl FnMut(usize) -> T) -> Box<[T]> {
         (0..self.value()).map(f).collect()
     }
 
-    fn repr_from_cells<T>(self, cells: impl Cells<T>) -> Box<[T]> {
+    #[allow(unsafe_code)]
+    unsafe fn repr_from_cells<T>(self, _: Token, cells: impl Cells<T>) -> Box<[T]> {
         cells.into_boxed()
     }
 
     #[allow(unsafe_code)]
     #[inline(always)]
-    unsafe fn repr_dim<T>(storage: &Box<[T]>) -> Self {
+    unsafe fn repr_dim<T>(_: Token, storage: &Box<[T]>) -> Self {
         Poly::trusted(storage.len())
     }
 
-    fn repr_as_slice<T>(storage: &Box<[T]>) -> &[T] {
+    #[inline(always)]
+    fn repr_as_elements<T>(_: Token, storage: &Box<[T]>) -> &[T] {
         storage
     }
 
-    fn repr_as_mut_slice<T>(storage: &mut Box<[T]>) -> &mut [T] {
+    #[inline(always)]
+    fn repr_as_elements_mut<T>(_: Token, storage: &mut Box<[T]>) -> &mut [T] {
         storage
+    }
+
+    poly_elements!();
+
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    fn repr_into_uninit<T>(_: Token, storage: Box<[T]>) -> Box<[core::mem::MaybeUninit<T>]> {
+        let cells = Box::into_raw(storage) as *mut [core::mem::MaybeUninit<T>];
+        // SAFETY: `MaybeUninit<T>` has the layout of `T`, so this box owns the
+        // same allocation, with the same layout and length, and every element
+        // in it is a valid `MaybeUninit<T>`.
+        unsafe { Box::from_raw(cells) }
     }
 }

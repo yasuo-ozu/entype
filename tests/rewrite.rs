@@ -135,7 +135,6 @@ fn a_fixed_iterator_takes_the_rewritten_count() {
 #[cfg(feature = "alloc")]
 mod with_alloc {
     use super::*;
-    use core::convert::Infallible;
     use entype::array::Array;
     use entype::matrix::Matrix;
     use std::cell::Cell;
@@ -162,7 +161,7 @@ mod with_alloc {
                 .collect()
         })
         .unwrap();
-        assert_eq!(z[..], [0, 11, 22, 33, 44, 55]);
+        assert_eq!(*z, [0, 11, 22, 33, 44, 55]);
     }
 
     #[test]
@@ -171,7 +170,7 @@ mod with_alloc {
         let b = entype!(4);
         let v = range(Z, b).map(|i| i as u64).collect();
         let w: Array<U4, u64> = if_equal(U4::default(), b, |rw| rw.array(v)).unwrap();
-        assert_eq!(w[..], [0, 1, 2, 3]);
+        assert_eq!(*w, [0, 1, 2, 3]);
         assert_eq!(core::mem::size_of_val(&w), 4 * 8);
     }
 
@@ -220,7 +219,7 @@ mod with_alloc {
             let m = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| r * 3 + c);
             let (v, m) = if_equal(a, b, |rw| (rw.array(v), rw.matrix(m))).unwrap();
             assert_eq!(drops.get(), 0);
-            assert_eq!((*m.at(0, 2), *m.at(1, 0)), (2, 3));
+            assert_eq!((*m.at(U0, U2), *m.at(U1, U0)), (2, 3));
             drop(v);
             assert_eq!(drops.get(), 3);
         };
@@ -229,6 +228,8 @@ mod with_alloc {
     #[test]
     #[entype]
     fn a_matrix_becomes_square() {
+        use entype::proof::UsizeBounds;
+
         let r = entype!(3);
         let c = entype!(3);
         let m = Matrix::from_fn_with(r, c, |i, j| i * 3 + j);
@@ -236,8 +237,9 @@ mod with_alloc {
         // multiplies with itself and the product cannot fail.
         let corner = if_equal(r, c, |rw| {
             let m = rw.matrix(m);
-            let square: Result<_, Infallible> = m.dot(&m);
-            *square.unwrap().at(0, 0)
+            let square = m.dot(&m);
+            let zero = 0.below(square.rows()).unwrap();
+            *square.at(zero, zero)
         });
         // Row 0 is 0, 1, 2 and column 0 is 0, 3, 6.
         assert_eq!(corner, Some(3 + 12));

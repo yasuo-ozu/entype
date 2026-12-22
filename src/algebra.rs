@@ -297,8 +297,7 @@
 //! has the type of the number from the smaller key's context: `(n + k) - k`
 //! is `n`.
 //!
-#![cfg_attr(feature = "alloc", doc = "[array-type]: crate::array::Array")]
-#![cfg_attr(not(feature = "alloc"), doc = "[array-type]: crate::array")]
+#![doc = "[array-type]: crate::array::Array"]
 #![cfg_attr(feature = "macros", doc = "[entype-attr]: macro@crate::entype")]
 #![cfg_attr(not(feature = "macros"), doc = "[entype-attr]: crate#features")]
 #![cfg_attr(feature = "macros", doc = "[static-macro]: macro@crate::nat::Static")]
@@ -390,8 +389,8 @@ static_unary! {
 // another crate may implement `Add<TheirType>` for a number, but never with a
 // number on the right, since every number type is this crate's (`Nat` is
 // sealed by its private supertrait `Backing`) and none is fundamental. So code
-// that trusts an `Add` impl's `Output` bounds on `NatAdd`, which requires `Nat`
-// of both sides.
+// that trusts an `Add` impl's `Output` bounds on `NatAdd`, which only this
+// crate implements, with a number on each side.
 //
 // `NatAdd`, `NatSub` and `NatMul` have one impl per head too, with the bounds
 // of the operator impls, not one blanket impl over `Add` with

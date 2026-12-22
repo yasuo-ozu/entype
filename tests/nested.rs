@@ -421,13 +421,13 @@ mod user_types {
             let buf: Array<_, u32> = range(Z, n.nat_add(k)).map(|i| i as u32 + 1).collect();
             // `n <= n + k` by the types: the head has length `n`, the lower
             // type, and the tail length `k`.
-            let (head, tail) = buf.split_at(n);
+            let (head, tail) = buf.into_split_at(n);
             same_type(head.dim(), n);
             same_type(tail.dim(), k);
             update(&mut g, &head);
             update_generic(&mut g, k, &head);
         }
-        assert_eq!(g.weight[..], [4, 8, 12]);
+        assert_eq!(*g.weight, [4, 8, 12]);
     }
 
     #[test]
@@ -437,10 +437,10 @@ mod user_types {
         let head = {
             let k = entype!(3);
             let buf: Array<_, u32> = range(Z, k.nat_add(n)).map(|i| i as u32).collect();
-            buf.split_at(n).0
+            buf.into_split_at(n).0
         };
         same_type(head.dim(), n);
-        assert_eq!(head[..], [0, 1]);
+        assert_eq!(*head, [0, 1]);
     }
 
     #[test]
@@ -454,7 +454,7 @@ mod user_types {
             // With `k` replaced by `n`, the length `n + k` is `2 * n`, lower.
             let b = if_equal(n, k, |rw| rw.array(a)).unwrap();
             same_type(b.dim(), n.nat_add(n));
-            assert_eq!(b[..], [0, 1, 2, 3]);
+            assert_eq!(*b, [0, 1, 2, 3]);
         }
     }
 }

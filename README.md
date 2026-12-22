@@ -40,7 +40,7 @@ fn pairs(x: usize, y: usize) -> usize {
     let b: Array<_, _> = range(Z, m + n).map(|i| i * 10).collect(); // length m + n
     // n + m and m + n have the same type, so this needs no length check.
     let pairs: Array<_, _> = a.fixed_iter().zip_exact(b.fixed_iter()).collect();
-    assert_eq!(pairs[6], (&6, &60));
+    assert_eq!(pairs.as_slice()[6], (&6, &60));
     pairs.len()
 }
 assert_eq!(pairs(3, 4), 7);
@@ -52,7 +52,7 @@ assert_eq!(pairs(3, 4), 7);
 | Feature | Default | What it adds |
 |---|---|---|
 | `macros` | yes | `#[entype]`, which makes labels safely, and `Static!` and `Nat!`. Needs Rust 1.88 |
-| `alloc` | yes | `Array` and `Matrix` |
+| `alloc` | yes | `Matrix`, and an `Array` of a labeled length |
 | `std` | | Links `std`, and nothing more. Turns on `alloc` |
 | `serde` | | `Serialize` and `Deserialize` for most types. Turns on `alloc` |
 
@@ -287,21 +287,22 @@ assert_eq!(checks(2, 4), 60 + 2);
 
 ## Arrays, iterators and matrices
 
-`Array<D, T>` has its length `D` in its type. It derefs to a slice. With a
-static length, it is stored inline, like `[T; N]`. With a run-time length, it
-uses a `Box<[T]>`. `push`, `pop`, `append` and `split_at` change the length in
-the type. `pop` on an empty array does not compile.
+`Array<D, T>` has its length `D` in its type. It derefs to a `View<D, T>`,
+which derefs to a slice. With a static length, it is stored inline, like
+`[T; N]`. With a run-time length, it uses a `Box<[T]>`. `push`, `pop`,
+`append` and `into_split_at` change the length in the type. `pop` on an empty
+array does not compile.
 
 A `FixedIterator` is an iterator whose count is a number. Its adapters keep
 the count in the type. `collect` builds an `Array` of that length, a `Vec`, or
 another collection.
 
-`Matrix<R, C, T>` has both sizes in its type. When the types prove that the
-two inner sizes are equal, `dot` cannot fail.
+`Matrix<R, C, T>` has both sizes in its type. `dot` takes a matrix whose rows
+have the type of this one's columns, so it cannot fail.
 
 ```rust
 # #[cfg(feature = "alloc")] {
-use entype::algebra::{U3, U4, Z};
+use entype::algebra::{U2, U3, U4, Z};
 use entype::array::Array;
 use entype::iter::{FixedIterator, range};
 
@@ -310,7 +311,7 @@ let w: Array<U3, i32> = [0, 1, 2].into(); // only a Rust array of length 3 fits
 assert_eq!(v, w);
 let longer: Array<U4, i32> = v.push(9);
 let (rest, last) = longer.pop(); // `rest` has length U3 again
-assert_eq!((rest[2], last), (2, 9));
+assert_eq!((rest[U2], last), (2, 9));
 # }
 ```
 

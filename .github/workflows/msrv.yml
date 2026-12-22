@@ -22,6 +22,10 @@ jobs:
   msrv:
     name: test (1.88.0)
     runs-on: ubuntu-latest
+    env:
+      # ir-assert 0.1.1 cannot follow a call to a function with an old-style
+      # (legacy) mangled name, which Rust 1.88 gives by default.
+      RUSTFLAGS: -C symbol-mangling-version=v0
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.88.0

@@ -110,8 +110,9 @@
 //!
 //! All numbers with the type of one label hold the same value. Each `entype!`
 //! makes its label at most once per run, and no label leaves its block, so two
-//! runs never share a lifetime. Keys only decide whether labels combine: a
-//! clash of keys is a compile error, never a wrong result.
+//! runs never share a lifetime, unless one block is inside the other. Then
+//! only the inner block's larger key keeps their labels apart. A clash of keys
+//! between two functions is a compile error, never a wrong result.
 //!
 //! # Generic code
 //!
@@ -178,7 +179,7 @@
 //!
 //! let x: Array<U2, u8> = [1, 2].into();
 //! let y: Array<U3, u8> = [3, 4, 5].into();
-//! assert_eq!(joined(x, y)[..], [1, 2, 3, 4, 5]);
+//! assert_eq!(*joined(x, y), [1, 2, 3, 4, 5]);
 //! assert_eq!(odd(U3::default()).value(), 4);
 //! # }
 //! ```
@@ -202,7 +203,7 @@
 //! #[entype(N = M + 1)]
 //! impl<M, N> Table<M, N> {
 //!     fn total(&self) -> u64 {
-//!         self.sums[self.sums.len() - 1]
+//!         (**self.sums)[self.sums.len() - 1]
 //!     }
 //! }
 //!
@@ -258,9 +259,8 @@
 use crate::algebra::NatMul;
 use crate::algebra::form::{CCons, CNil};
 use crate::algebra::{Inf, NatSubst, Subst, U1, Z};
-#[cfg(feature = "alloc")]
 use crate::array::Array;
-use crate::iter::{Fixed, FixedIterator, Rewritten};
+use crate::iter::{FixedIterator, LabeledIter, Rewritten};
 #[cfg(feature = "alloc")]
 use crate::matrix::Matrix;
 use crate::nat::{Label, Nat};
@@ -349,13 +349,14 @@ type LabelForm<S> = CCons<Z, CCons<S, CNil>>;
 /// once and each slot is used up by one call, so no label is given out
 /// twice in one run of the block.
 ///
-/// Why no two runs share `'h`: `'h` borrows the place, a local of the block,
+/// Why two runs are two contexts: `'h` borrows the place, a local of the block,
 /// so it cannot cover the place's drop at the end of the block, and a label
 /// is live only where `'h` is. Two contexts can be one type only with one
-/// key, and two contexts with one key are never alive together: a block's
+/// key, and the labels of two contexts with one key never meet: a block's
 /// key is one level deeper than those of the blocks around it, so contexts
 /// with one key are side by side, or two runs of one block, or the bodies of
-/// two functions, or of two calls of one function.
+/// two functions, or of two calls of one function, which may both be alive
+/// in a recursion. The points below show why none of these meet.
 ///
 /// - Labels of two side-by-side blocks, or two runs, meet only if one is kept
 ///   past the end of its block, which keeps `'h` live past the place's drop.
@@ -372,8 +373,8 @@ type LabelForm<S> = CCons<Z, CCons<S, CNil>>;
 ///
 /// This is the trick of the `generativity` crate, without its drop guard: the
 /// guard keeps two brands made in one scope apart, and `#[entype]` never makes
-/// two in one scope. So labels of two runs never have one type, whatever
-/// their keys.
+/// two in one scope. A block's context and those of the blocks around it are
+/// alive together, so there the keys, not the lifetimes, keep them apart.
 #[doc(hidden)]
 pub mod __private {
     use super::FirstSlot;
@@ -387,7 +388,7 @@ pub mod __private {
     ///   and [`After`] another key for a block inside another block.
     ///
     /// Two contexts are one only when both `'h` and `K` are the same. Two runs
-    /// never share a lifetime, so their labels never meet. See
+    /// with one key never share a lifetime, so their labels never meet. See
     /// [Blocks and contexts](super#blocks-and-contexts).
     ///
     /// ```
@@ -569,10 +570,12 @@ pub mod __private {
     ///
     /// # Safety
     ///
-    /// Only the macros call it, once per place, with one place per block, a
-    /// local of that block. A second call with the same place would give out
-    /// each label twice, and a second place in one block could be made the
-    /// same context as the first.
+    /// Only the macros call it, once per place, with one place per block: a
+    /// new local of that block, not a promoted `&'static Place`. `K` differs
+    /// from the key of each context around it in the same body. A second call
+    /// with the same place would give out each label twice, and a second place
+    /// in one block, or the place of a block around it with the same key, could
+    /// be made the same context as the first.
     #[allow(unsafe_code)]
     pub unsafe fn binder<'h, K>(_place: &'h Place) -> Binder<Ctx<'h, K>, FirstSlot> {
         Binder { next: PhantomData }
@@ -685,7 +688,6 @@ impl<B, A> Rewrite<'_, B, A> {
     ///
     /// If the new length is a labeled number, the elements stay where they
     /// are. If it is a static number, they move into the array.
-    #[cfg(feature = "alloc")]
     #[allow(unsafe_code)]
     pub fn array<D, T>(&self, array: Array<D, T>) -> Array<Subst<D, B, A>, T>
     where
@@ -693,9 +695,10 @@ impl<B, A> Rewrite<'_, B, A> {
         Subst<D, B, A>: Nat,
     {
         if D::STATIC.is_some() {
-            // SAFETY: `NatSubst` is sealed, and its only impl for a number
-            // whose type fixes the value is the one for static numbers, which
-            // have no labels: `Subst<D, B, A>` is `D`.
+            // SAFETY: `D::STATIC` is `Some`, so `D` is a static number.
+            // `NatSubst` has an impl for every static number, with any `B` and
+            // `A`, so coherence allows no other impl for `D`, in this crate or
+            // another. That impl gives `Subst<D, B, A>` as `D`.
             return unsafe { same_type(array) };
         }
         let dim = self.number(array.dim());
@@ -803,7 +806,6 @@ impl<B, A> SideSubst<B, A> for Inf {
 /// # Safety
 ///
 /// `Y` must be `X`.
-#[cfg(feature = "alloc")]
 #[allow(unsafe_code)]
 unsafe fn same_type<X, Y>(x: X) -> Y {
     debug_assert_eq!(core::mem::size_of::<X>(), core::mem::size_of::<Y>());
@@ -839,14 +841,17 @@ impl<Cx, S> Binder<Cx, S> {
     pub fn bind_iter<I, It>(
         self,
         iter: I,
-    ) -> (Fixed<It, Poly<Cx, LabelForm<S>>>, Binder<Cx, CCons<Z, S>>)
+    ) -> (
+        LabeledIter<It, Poly<Cx, LabelForm<S>>>,
+        Binder<Cx, CCons<Z, S>>,
+    )
     where
         I: IntoIterator<IntoIter = It>,
         It: ExactSizeIterator,
     {
         let iter = iter.into_iter();
         let (len, next) = self.bind(iter.len());
-        (Fixed::new(iter, len), next)
+        (LabeledIter::new(iter, len), next)
     }
 
     /// Takes the next slot of this context, whose label is not given out
@@ -869,13 +874,13 @@ impl<Cx, S> Slot<Cx, S> {
     /// Labels the length of `iter` with this slot's label, making it a
     /// [`FixedIterator`] of that length: `entype!(iter v)`. The length is what
     /// [`ExactSizeIterator::len`] says now.
-    pub fn bind_iter<I, It>(self, iter: I) -> Fixed<It, Poly<Cx, LabelForm<S>>>
+    pub fn bind_iter<I, It>(self, iter: I) -> LabeledIter<It, Poly<Cx, LabelForm<S>>>
     where
         I: IntoIterator<IntoIter = It>,
         It: ExactSizeIterator,
     {
         let iter = iter.into_iter();
         let len = self.bind(iter.len());
-        Fixed::new(iter, len)
+        LabeledIter::new(iter, len)
     }
 }

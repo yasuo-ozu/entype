@@ -7,8 +7,6 @@
 #![allow(clippy::let_unit_value)]
 
 use entype::algebra::*;
-#[cfg(feature = "alloc")]
-use entype::array::*;
 use entype::nat::*;
 
 /// Compiles only when both arguments have the same type.
@@ -337,30 +335,6 @@ fn values_agree_with_the_types() {
     assert_eq!(U32::USIZE, 32);
     assert_eq!(U63::USIZE, 63);
     assert_eq!(U64::USIZE, 64);
-}
-
-#[cfg(feature = "alloc")]
-#[test]
-fn storage_length_matches_the_number() {
-    assert_eq!(<Repr<U0, bool> as StaticCells<bool>>::LEN, 0);
-    assert_eq!(<Repr<U1, bool> as StaticCells<bool>>::LEN, 1);
-    assert_eq!(<Repr<U2, bool> as StaticCells<bool>>::LEN, 2);
-    assert_eq!(<Repr<U3, bool> as StaticCells<bool>>::LEN, 3);
-    assert_eq!(<Repr<U4, bool> as StaticCells<bool>>::LEN, 4);
-    assert_eq!(<Repr<U5, bool> as StaticCells<bool>>::LEN, 5);
-    assert_eq!(<Repr<U7, bool> as StaticCells<bool>>::LEN, 7);
-    assert_eq!(<Repr<U8, bool> as StaticCells<bool>>::LEN, 8);
-    assert_eq!(<Repr<U9, bool> as StaticCells<bool>>::LEN, 9);
-    assert_eq!(<Repr<U15, bool> as StaticCells<bool>>::LEN, 15);
-    assert_eq!(<Repr<U16, bool> as StaticCells<bool>>::LEN, 16);
-    assert_eq!(<Repr<U17, bool> as StaticCells<bool>>::LEN, 17);
-    assert_eq!(<Repr<U31, bool> as StaticCells<bool>>::LEN, 31);
-    assert_eq!(<Repr<U33, bool> as StaticCells<bool>>::LEN, 33);
-    assert_eq!(<Repr<U64, bool> as StaticCells<bool>>::LEN, 64);
-    // And through the arithmetic, which is where a wrong `Repr` would
-    // silently truncate a tensor product.
-    assert_eq!(<Repr<Sum<U9, U7>, bool> as StaticCells<bool>>::LEN, 16);
-    assert_eq!(<Repr<Prod<U5, U5>, bool> as StaticCells<bool>>::LEN, 25);
 }
 
 #[test]

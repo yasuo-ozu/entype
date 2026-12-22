@@ -6,7 +6,7 @@ use entype::algebra::*;
 use entype::array::Array;
 use entype::entype;
 use entype::iter::{
-    Counted, DoubleEndedFixedIterator, Fixed, FixedIterator, IntoFixedIterator, empty, indices,
+    Counted, DoubleEndedFixedIterator, FixedIterator, IntoFixedIterator, empty, indices,
     indices_in, once, range, repeat, repeat_with,
 };
 use entype::nat::Nat;
@@ -68,13 +68,13 @@ fn zip_zip_exact_and_chain_take_what_turns_into_a_fixed_iterator() {
 
     // `&Array` gives references, as `fixed_iter` does.
     let pairs: Array<U3, (&i32, &i32)> = a.fixed_iter().zip(&b).collect();
-    assert_eq!(pairs[..], [(&0, &0), (&1, &10), (&2, &20)]);
+    assert_eq!(*pairs, [(&0, &0), (&1, &10), (&2, &20)]);
     let pairs: Array<U3, (&i32, &i32)> = a.fixed_iter().zip_exact(&b).collect();
-    assert_eq!(pairs[..], [(&0, &0), (&1, &10), (&2, &20)]);
+    assert_eq!(*pairs, [(&0, &0), (&1, &10), (&2, &20)]);
 
     // An `Array` gives its elements.
     let both: Array<U6, i32> = a.into_fixed_iter().chain(b).collect();
-    assert_eq!(both[..], [0, 1, 2, 0, 10, 20]);
+    assert_eq!(*both, [0, 1, 2, 0, 10, 20]);
 }
 
 #[test]
@@ -152,11 +152,11 @@ fn enumerate_pairs_each_item_with_its_index() {
         let n = entype!(3);
         let a: Array<_, _> = range(Z, n).map(|i| i * 10).collect();
         for (i, x) in a.fixed_iter().copied().enumerate() {
-            assert_eq!(a[i], x);
+            assert_eq!((**a)[i], x);
         }
         // The count stays `n`, so the pairs still collect.
         let indexed: Array<_, _> = a.fixed_iter().enumerate().collect();
-        assert_eq!(indexed[2], (2, &20));
+        assert_eq!((**indexed)[2], (2, &20));
     };
 
     // With a static count too, and from the back.
@@ -182,7 +182,7 @@ fn indexed_gives_each_index_as_a_proof() {
         let it = a.fixed_iter().indexed();
         same_type(it.count(), n);
         let pairs: Array<_, _> = it.collect();
-        assert_eq!(*pairs[2].0, 2);
+        assert_eq!(*(**pairs)[2].0, 2);
     };
 
     // With a static count too, and from the back.
@@ -341,10 +341,13 @@ fn entype_iter_labels_the_count_of_an_exact_size_iterator() {
 }
 
 #[test]
-fn fixed_wraps_an_iterator_with_its_count() {
-    let it = Fixed::new(0..4, U4::default());
-    let squares: Array<U4, i32> = it.map(|x| x * x).collect();
-    assert_eq!(squares.iter().copied().collect::<Vec<_>>(), [0, 1, 4, 9]);
+#[entype]
+fn entype_iter_gives_an_iterator_its_length_as_a_label() {
+    let it = entype!(iter 0..4);
+    let n = it.count();
+    let squares: Array<_, i32> = it.map(|x| x * x).collect();
+    same_type(squares.dim(), n);
+    assert_eq!(*squares, [0, 1, 4, 9]);
 }
 
 /// An `ExactSizeIterator` whose `len` says more than it yields.
@@ -734,11 +737,106 @@ fn a_boxed_dyn_fixed_iterator_is_one_too() {
     let it: Box<dyn FixedIterator<Item = u32, COUNT = U3>> =
         Box::new(range(Z, U3::default()).map(|i| i as u32));
     let a: Array<U3, u32> = it.map(|x| x + 1).collect();
-    assert_eq!(a[..], [1, 2, 3]);
+    assert_eq!(*a, [1, 2, 3]);
 
     // And a double-ended one from the back.
     let it: Box<dyn DoubleEndedFixedIterator<Item = usize, COUNT = U3>> =
         Box::new(range(Z, U3::default()));
     let a: Array<U3, usize> = it.rev().collect();
-    assert_eq!(a[..], [2, 1, 0]);
+    assert_eq!(*a, [2, 1, 0]);
+}
+
+#[test]
+fn results_collect_into_ok_of_the_collection() {
+    let all: Result<Array<U3, u32>, &str> = range(Z, U3).map(|i| Ok(i as u32 * 10)).collect();
+    assert_eq!(*all.expect("no error"), [0, 10, 20]);
+}
+
+#[test]
+fn the_first_error_ends_the_collection() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    // Counts the `Ok` values dropped, so that none of them leaks.
+    struct Counter(Rc<Cell<usize>>);
+    impl Drop for Counter {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    let dropped = Rc::new(Cell::new(0));
+    let taken = Cell::new(0);
+    let result: Result<Array<U5, Counter>, usize> = range(Z, U5)
+        .map(|i| {
+            taken.set(taken.get() + 1);
+            if i < 2 {
+                Ok(Counter(dropped.clone()))
+            } else {
+                Err(i)
+            }
+        })
+        .collect();
+    assert_eq!(result.err(), Some(2), "the first of the errors");
+    assert_eq!(taken.get(), 3, "no item after the first error");
+    assert_eq!(dropped.get(), 2, "each `Ok` value is dropped once");
+}
+
+#[test]
+#[entype]
+fn results_collect_into_any_collection_of_a_labeled_count() {
+    let n = entype!(4);
+    let ok: Result<Vec<usize>, String> = range(Z, n).map(Ok).collect();
+    assert_eq!(ok, Ok(vec![0, 1, 2, 3]));
+    let err: Result<Vec<usize>, String> = range(Z, n)
+        .map(|i| if i == 3 { Err(format!("{i}")) } else { Ok(i) })
+        .collect();
+    assert_eq!(err, Err("3".to_owned()));
+}
+
+#[test]
+fn a_rust_array_counts_with_the_static_number_of_its_length() {
+    same_type([1u32, 2, 3].into_fixed_iter().count(), U3::default());
+    same_type([0u8; 0].into_fixed_iter().count(), U0::default());
+    same_type(
+        [0u8; 1024].into_fixed_iter().count(),
+        <entype::nat::Static!(1024)>::default(),
+    );
+
+    let doubled: Array<U3, u32> = [1u32, 2, 3].into_fixed_iter().map(|x| x * 2).collect();
+    assert_eq!(*doubled, [2, 4, 6]);
+    let pairs: Array<U2, (u8, char)> = [1u8, 2].into_fixed_iter().zip_exact(['x', 'y']).collect();
+    assert_eq!(*pairs, [(1, 'x'), (2, 'y')]);
+
+    // By reference, and mutably.
+    let mut words = [String::from("a"), String::from("bc")];
+    let lengths: Array<U2, usize> = (&words).into_fixed_iter().map(|w| w.len()).collect();
+    assert_eq!(*lengths, [1, 2]);
+    for w in (&mut words).into_fixed_iter() {
+        w.push('!');
+    }
+    assert_eq!(words, ["a!", "bc!"]);
+
+    // Moved out, the rest dropped with the iterator.
+    let mut moved = Counted::new(words.into_fixed_iter());
+    assert_eq!(moved.next(), Some(String::from("a!")));
+    drop(moved);
+}
+
+#[test]
+#[entype]
+fn a_pair_gives_the_items_of_one_then_of_the_other() {
+    let joined: Array<U5, u32> = ([1u32, 2], [3u32, 4, 5]).into_fixed_iter().collect();
+    assert_eq!(*joined, [1, 2, 3, 4, 5]);
+
+    // An array and a labeled range: the count is the sum, by type.
+    let n = entype!(3);
+    let a: Array<U2, usize> = [10, 20].into();
+    let both: Array<_, usize> = (a, range(Z, n)).into_fixed_iter().collect();
+    same_type(both.dim(), U2 + n);
+    assert_eq!(*both, [10, 20, 0, 1, 2]);
+
+    // From the back too.
+    let back: Array<U4, u32> = ([1u32, 2], [3u32, 4]).into_fixed_iter().rev().collect();
+    assert_eq!(*back, [4, 3, 2, 1]);
 }

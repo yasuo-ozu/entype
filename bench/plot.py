@@ -36,7 +36,7 @@ def num(s):
 
 
 static = {(r["op"], int(r["bits"])): r for r in rows("entype-arith.csv")}
-poly = {(r["op"], r["shape"], int(r["bits"])): num(r["us_per_node"]) for r in rows("entype-arith-poly.csv")}
+poly = {(r["op"], r["shape"], int(r["bits"])): num(r["us_per_op"]) for r in rows("entype-arith-poly.csv")}
 
 
 # The generic bench: optional, so the charts can be drawn without it.
@@ -57,7 +57,7 @@ STATIC_BITS = sorted(set.intersection(*[{b for (o, b) in static if o == op} for 
                                       if all(any(o == op for o, _ in static) for op, _ in OPS)
                                       else [{b for _, b in static}]))
 POLY_BITS = sorted({b for (_, _, b) in poly})
-SHAPES = [("2:2:1", "polynomials 2:2:1, per node", "6 4"), ("8:8:4", "polynomials 8:8:4, per node", "1.5 3.5")]
+SHAPES = [("2:2:1", "polynomials 2:2:1", "6 4"), ("8:8:4", "polynomials 8:8:4", "1.5 3.5")]
 
 # ---------------------------------------------------------------- charts
 
@@ -165,10 +165,10 @@ for op, title in OPS:
 poly_charts = []
 for op in ("add", "mul"):
     series = [("typenum, static numbers", TYPENUM[1], [sval(op, b, "typenum_us_per_check") for b in POLY_BITS], None),
-              ("entype, static numbers, per check", ENTYPE[1], [sval(op, b, "us_per_check") for b in POLY_BITS], None)]
+              ("entype, static numbers", ENTYPE[1], [sval(op, b, "us_per_check") for b in POLY_BITS], None)]
     for shape, label, dash in SHAPES:
         series.append((f"entype, {label}", ENTYPE[1], [poly.get((op, shape, b), NAN) for b in POLY_BITS], dash))
-    poly_charts.append((f"poly-{op}", log_line(f"{op} · static numbers and polynomials, µs", POLY_BITS, series, "µs")))
+    poly_charts.append((f"poly-{op}", log_line(f"{op} · static numbers and polynomials, µs per {op}", POLY_BITS, series, "µs")))
 
 
 # What each case of the generic bench measures, per item.
@@ -265,12 +265,12 @@ number of checks.</p>
 {dot_legend([ENTYPE, TYPENUM])}<div class="row">{"".join(panel(c) for _, c in static_time)}</div>
 <div class="row" style="margin-top:14px">{"".join(panel(c) for _, c in static_mem)}</div>
 <h2>Polynomials against static numbers</h2>
-<p class="lede">Static numbers: µs per check of one <code>Sum</code> or <code>Prod</code> of two numbers of that many
-bits. Polynomials: µs per <code>Sum</code> or <code>Prod</code> node of a check on polynomials in labels, with
-coefficients of that many bits, in two shapes (labels:terms:degree). One log-scale chart per operation: colour is
-the library, line style the kind of arithmetic.</p>
+<p class="lede">µs per check of one <code>Sum</code> or <code>Prod</code>: of two static numbers of that many bits, or
+of two polynomials in labels, already built, with coefficients of that many bits, in two shapes
+(labels:terms:degree). One log-scale chart per operation: colour is the library, line style the kind of
+arithmetic.</p>
 {dot_legend([("entype", ENTYPE[1]), ("typenum (static numbers only)", TYPENUM[1])])}
-{dash_legend([("static numbers, per check", None)] + [(label, dash) for _, label, dash in SHAPES])}
+{dash_legend([("static numbers", None)] + [(label, dash) for _, label, dash in SHAPES])}
 {"".join(f'<div class="row" style="margin-top:14px">{panel(c, small=False)}</div>' for _, c in poly_charts)}
 {generic_table()}"""
 

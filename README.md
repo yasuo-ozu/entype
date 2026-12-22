@@ -370,20 +370,20 @@ assert_eq!(total(&[1, 2, 3, 4]), 10);
 ## Cost
 
 <p>
-<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-add-us.svg" width="250" alt="Line chart of the compile time of one add check at 8, 16, 32 and 48 bits: entype rises from 52 to 344 µs, typenum from 40 to 1,038 µs; entype is above typenum at 8 bits only.">
-<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-sub-us.svg" width="250" alt="Line chart of the compile time of one sub check at 8, 16, 32 and 48 bits: entype rises from 54 to 399 µs, typenum from 149 to 2,406 µs.">
-<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-mul-us.svg" width="250" alt="Line chart of the compile time of one mul check at 8, 16, 32 and 48 bits: entype rises from 51 to 1,923 µs, typenum from 15 to 5,230 µs; the two cross between 16 and 32 bits.">
-<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-min-us.svg" width="250" alt="Line chart of the compile time of one min check at 8, 16, 32 and 48 bits: entype rises from 66 to 302 µs, typenum from 67 to 729 µs; the two are even at 8 bits.">
-<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-max-us.svg" width="250" alt="Line chart of the compile time of one max check at 8, 16, 32 and 48 bits: entype rises from 67 to 304 µs, typenum from 66 to 749 µs; the two are even at 8 bits.">
-<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-cmp-us.svg" width="250" alt="Line chart of the compile time of one cmp check at 8, 16, 32 and 48 bits: entype rises from 43 to 269 µs, typenum from 42 to 651 µs; the two are even at 8 bits.">
+<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-add-us.svg" width="250" alt="Line chart of the compile time of one add check at 8, 16, 32 and 48 bits: entype rises from 51 to 415 µs, typenum from 42 to 1,248 µs; entype is above typenum at 8 bits only.">
+<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-sub-us.svg" width="250" alt="Line chart of the compile time of one sub check at 8, 16, 32 and 48 bits: entype rises from 120 to 495 µs, typenum from 141 to 2,819 µs.">
+<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-mul-us.svg" width="250" alt="Line chart of the compile time of one mul check at 8, 16, 32 and 48 bits: entype rises from 44 to 2,312 µs, typenum from 8 to 5,145 µs; the two cross between 16 and 32 bits.">
+<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-min-us.svg" width="250" alt="Line chart of the compile time of one min check at 8, 16, 32 and 48 bits: entype rises from 55 to 367 µs, typenum from 65 to 864 µs; entype is below typenum at every width.">
+<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-max-us.svg" width="250" alt="Line chart of the compile time of one max check at 8, 16, 32 and 48 bits: entype rises from 70 to 356 µs, typenum from 53 to 796 µs; entype is above typenum at 8 bits only.">
+<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/static-cmp-us.svg" width="250" alt="Line chart of the compile time of one cmp check at 8, 16, 32 and 48 bits: entype rises from 48 to 315 µs, typenum from 35 to 771 µs; entype is above typenum at 8 bits only.">
 </p>
 
 <p>
-<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/poly-add.svg" width="640" alt="Log-scale line chart of add from 8 to 64 bits: one check on static numbers rises from 40 µs to 1.6 ms in typenum and from 52 to 493 µs in entype; one Sum node of a check on polynomials costs 221 to 401 µs in shape 2:2:1 and 416 to 599 µs in shape 8:8:4.">
+<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/poly-add.svg" width="640" alt="Log-scale line chart of the compile time of one add from 8 to 64 bits: of two static numbers it rises from 42 µs to 1.7 ms in typenum and from 51 to 588 µs in entype; of two polynomials it rises from 236 to 843 µs in shape 2:2:1 and from 416 µs to 2.7 ms in shape 8:8:4.">
 </p>
 
 <p>
-<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/poly-mul.svg" width="640" alt="Log-scale line chart of mul from 8 to 64 bits: one check on static numbers rises from 15 µs to 10.1 ms in typenum and from 51 µs to 3.3 ms in entype; one Prod node of a check on polynomials costs 424 µs to 5.1 ms in shape 2:2:1 and 801 µs to 3.3 ms in shape 8:8:4.">
+<img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/bench/plots/poly-mul.svg" width="640" alt="Log-scale line chart of the compile time of one mul from 8 to 64 bits: of two static numbers it rises from 8 µs to 9.9 ms in typenum and from 44 µs to 3.8 ms in entype; of two polynomials it rises from 2.5 to 71 ms in shape 2:2:1 and from 49 to 890 ms in shape 8:8:4.">
 </p>
 
 ## Limits

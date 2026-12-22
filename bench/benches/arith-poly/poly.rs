@@ -15,9 +15,13 @@
 //! write, so the crates reach them through the hidden path
 //! `entype::nat::__private::Dynamic`. With `k` labels, they are `0..k`.
 //!
-//! The control crate names the labels and coefficients of the same checks,
-//! with no arithmetic. Operands come from a fixed seed per point, so every
-//! run checks the same polynomials.
+//! The control crate builds the operands and the result of each check, by
+//! naming them in `mention`. The checks crate builds the same, inside the
+//! check, then does the one `Sum` or `Prod` and compares. So the crate minus
+//! its control is one operation on built operands and its comparison: what a
+//! check on static numbers costs.
+//! Operands come from a fixed seed per point, so every run checks the same
+//! polynomials.
 //!
 //! The coefficients and constants have a width, the point's `bits`: a width
 //! of `b` bits gives coefficients 1 to `2^b` and constants below `2^b`, for
@@ -368,24 +372,13 @@ fn write(p: &Poly, rng: &mut Rng) -> String {
     tree(&terms, "Sum", rng)
 }
 
-/// The labels and coefficients a polynomial is written with, for the control.
-fn names(p: &Poly) -> Vec<String> {
-    p.iter()
-        .flat_map(|(labels, &c)| {
-            labels
-                .iter()
-                .map(|l| l.name())
-                .chain(std::iter::once(number(c)))
-        })
-        .collect()
-}
-
-/// One check: the expression, what it must work out to, and the plain types
-/// the control names instead.
+/// One check: the two operands, the operation, and what it must work out to,
+/// each written as a type once.
 struct Check {
-    expr: String,
-    expected: String,
-    mention: Vec<String>,
+    a: String,
+    b: String,
+    ctor: &'static str,
+    result: String,
 }
 
 fn make(p: Point, rng: &mut Rng) -> Check {
@@ -394,25 +387,14 @@ fn make(p: Point, rng: &mut Rng) -> Check {
         Op::Add => ("Sum", add(&a, &b)),
         Op::Mul => ("Prod", mul(&a, &b)),
     };
+    // Written in this order, so the seed gives the same types as before.
+    let (a, b) = (write(&a, rng), write(&b, rng));
     Check {
-        expr: format!("{ctor}<{}, {}>", write(&a, rng), write(&b, rng)),
-        expected: write(&result, rng),
-        mention: [names(&a), names(&b), names(&result)].concat(),
+        a,
+        b,
+        ctor,
+        result: write(&result, rng),
     }
-}
-
-/// The mean number of `Sum` and `Prod` nodes in a check of `p`, both sides:
-/// the operations the compiler works out per check.
-pub fn nodes_per_check(p: Point) -> f64 {
-    let mut rng = Rng::new(seed(p));
-    let mut total = 0usize;
-    for _ in 0..p.checks {
-        let c = make(p, &mut rng);
-        for side in [&c.expr, &c.expected] {
-            total += side.matches("Sum<").count() + side.matches("Prod<").count();
-        }
-    }
-    total as f64 / p.checks.max(1) as f64
 }
 
 // ---------------------------------------------------------------------------
@@ -449,7 +431,7 @@ fn prelude(header: &str, labels: u32) -> String {
 pub fn source(p: Point, control: bool) -> String {
     let n = p.checks;
     let kind = if control {
-        "control, no arithmetic"
+        "control, the operands and results only"
     } else {
         "arith"
     };
@@ -468,9 +450,14 @@ pub fn source(p: Point, control: bool) -> String {
     for _ in 0..n {
         let c = make(p, &mut rng);
         if control {
-            writeln!(s, "    mention::<({},)>();", c.mention.join(", ")).unwrap();
+            writeln!(s, "    mention::<({}, {}, {})>();", c.a, c.b, c.result).unwrap();
         } else {
-            writeln!(s, "    check::<{}, {}>();", c.expr, c.expected).unwrap();
+            writeln!(
+                s,
+                "    check::<{}<{}, {}>, {}>();",
+                c.ctor, c.a, c.b, c.result
+            )
+            .unwrap();
         }
     }
     s.push_str("}\n");

@@ -1,12 +1,12 @@
 //! `entype-arith-poly.csv`: per operation, shape and width, the compile time of
-//! one `Sum` or `Prod` node of a check, in µs: the crate of checks minus its
-//! control, over the number of checks, over the nodes of a check. Only
+//! one `Sum` or `Prod` of two built polynomials and its comparison, in µs: the
+//! crate of checks minus its control, over the number of checks. Only
 //! estimates written during this run are used, so a filtered run writes only
 //! what it ran.
 
 use crate::common::{cell, median_ms, per_check};
 use crate::harness::Harness;
-use crate::poly::{Point, grid, nodes_per_check};
+use crate::poly::{Point, grid};
 use std::fmt::Write;
 use std::fs;
 
@@ -21,7 +21,7 @@ pub fn crate_name(p: Point, control: bool) -> String {
 }
 
 pub fn write(h: &Harness) {
-    let mut csv = String::from("op,shape,bits,us_per_node\n");
+    let mut csv = String::from("op,shape,bits,us_per_op\n");
     let mut any = false;
     for p in grid().points() {
         let [checks, control] = [false, true].map(|c| {
@@ -29,14 +29,14 @@ pub fn write(h: &Harness) {
             median_ms(&dir, h.started)
         });
         any |= checks.is_some() || control.is_some();
-        let per_node = per_check(checks, control, p.checks).map(|us| us / nodes_per_check(p));
+        let per_op = per_check(checks, control, p.checks);
         writeln!(
             csv,
             "{},{},{},{}",
             p.op.name(),
             p.shape(),
             p.bits,
-            cell(per_node)
+            cell(per_op)
         )
         .unwrap();
     }

@@ -1,5 +1,5 @@
 //! Criterion benchmark: the compile time of sums and products of polynomials
-//! in labels, `Poly` numbers, per `Sum` or `Prod` node.
+//! in labels, `Poly` numbers: one `Sum` or `Prod` of two built polynomials.
 //!
 //! `cd bench && cargo bench --offline --bench arith-poly`, with the settings
 //! of `arith`'s `common`. The points are `add` and `mul`, with two shapes of
@@ -32,6 +32,11 @@ fn main() {
     for op in Op::ALL {
         let mut g = c.benchmark_group(op.group());
         configure_compiles(&mut g);
+        if op == Op::Add {
+            // A sum is a small part of its crate, next to building the
+            // operands, so it needs more samples to rise above the noise.
+            g.sample_size(5 * common::grid().samples);
+        }
         for p in grid().points().into_iter().filter(|p| p.op == op) {
             for control in [true, false] {
                 let id = BenchmarkId::new(report::id(control), p.param());

@@ -42,6 +42,12 @@ check costs the crate minus its control, divided by the number of checks. The
 entype measured is this checkout, against typenum 1.20.1. Peak memory is
 measured on Linux only.
 
+A check on polynomials is `check::<Sum<A, B>, R>()`, where `A`, `B` and `R`
+are polynomials written with `Sum` and `Prod` of labels and numbers. Its
+control builds `A`, `B` and `R` too, so one check costs one `Sum` or `Prod` of
+two built polynomials and its comparison, as one on static numbers does. A
+`Sum` is a small part of its crate, so its crates get five times the samples.
+
 The generic bench has 1000 functions or 200 calls in a crate:
 
 | case | one item |

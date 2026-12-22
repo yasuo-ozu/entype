@@ -38,6 +38,8 @@ jobs:
       - run: cargo clippy --workspace --exclude entype-ui --all-targets --all-features -- -D warnings
       - run: cargo clippy -p entype --all-targets --no-default-features -- -D warnings
       - run: cargo clippy -p entype --all-targets --no-default-features --features macros -- -D warnings
+      # entype-matrix with only the features it asks of entype.
+      - run: cargo clippy -p entype-matrix --all-targets -- -D warnings
 
   doc:
     name: doc

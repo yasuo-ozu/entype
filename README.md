@@ -52,7 +52,7 @@ assert_eq!(pairs(3, 4), 7);
 | Feature | Default | What it adds |
 |---|---|---|
 | `macros` | yes | `#[entype]`, which makes labels safely, and `Static!` and `Nat!`. Needs Rust 1.88 |
-| `alloc` | yes | `Matrix`, and an `Array` of a labeled length |
+| `alloc` | yes | An `Array` of a labeled length |
 | `std` | | Links `std`, and nothing more. Turns on `alloc` |
 | `serde` | | `Serialize` and `Deserialize` for most types. Turns on `alloc` |
 
@@ -60,7 +60,6 @@ With `serde`, these are the exceptions:
 
 - A labeled number serializes but does not deserialize.
 - An `Array` deserializes only with a static length.
-- A `Matrix` does neither.
 
 The crate is `no_std` and needs no dependencies. The `macros` feature adds
 two: `entype-macros` and proc-macro-unique. proc-macro-unique runs
@@ -288,7 +287,7 @@ assert_eq!(checks(2, 4), 60 + 2);
 # }
 ```
 
-## Arrays, iterators and matrices
+## Arrays and iterators
 
 `Array<D, T>` has its length `D` in its type. It derefs to a `View<D, T>`,
 which derefs to a slice. With a static length, it is stored inline, like
@@ -300,8 +299,7 @@ A `FixedIterator` is an iterator whose count is a number. Its adapters keep
 the count in the type. `collect` builds an `Array` of that length, a `Vec`, or
 another collection.
 
-`Matrix<R, C, T>` has both sizes in its type. `dot` takes a matrix whose rows
-have the type of this one's columns, so it cannot fail.
+Matrices whose sizes are in their types are in the `entype-matrix` crate.
 
 ```rust
 # #[cfg(feature = "alloc")] {

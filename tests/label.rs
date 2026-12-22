@@ -445,29 +445,18 @@ fn a_generic_function_takes_labels_as_numbers() {
 #[test]
 #[entype]
 fn containers_work_in_generic_code() {
-    use entype::matrix::Matrix;
-
-    fn product<R, I>(rows: R, inner: I) -> usize
-    where
-        R: NatMul<I> + NatMul<R>,
-        I: NatMul<R>,
-    {
-        let left = Matrix::from_fn_with(rows, inner, |r, c| r + c);
-        let right = Matrix::from_fn_with(inner, rows, |r, c| r * c);
-        // The shared dimension is one number, so this cannot fail.
-        let p = left.dot(&right);
+    fn zipped<R: Nat>(rows: R) -> usize {
         let a: Array<_, _> = range(Z, rows).map(|i| i).collect();
         let b: Array<_, _> = range(Z, rows).map(|i| i * 2).collect();
         let z: Array<_, _> = a.into_fixed_iter().zip_exact(b.into_fixed_iter()).collect();
-        p.rows().value() + z.len()
+        z.len()
     }
 
     let total = {
         let rows = entype!({ 2 });
-        let inner = entype!({ 3 });
-        product(rows, inner)
+        zipped(rows)
     };
-    assert_eq!(total, 2 + 2);
+    assert_eq!(total, 2);
 }
 
 // ---------------------------------------------------------------------------

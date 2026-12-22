@@ -136,7 +136,6 @@ fn a_fixed_iterator_takes_the_rewritten_count() {
 mod with_alloc {
     use super::*;
     use entype::array::Array;
-    use entype::matrix::Matrix;
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -202,7 +201,7 @@ mod with_alloc {
 
     #[test]
     #[entype]
-    fn a_static_array_or_matrix_is_only_moved() {
+    fn a_static_array_is_only_moved() {
         struct Counted(Rc<Cell<usize>>);
         impl Drop for Counted {
             fn drop(&mut self) {
@@ -216,32 +215,10 @@ mod with_alloc {
             let v: Array<U3, Counted> = range(Z, U3::default())
                 .map(|_| Counted(drops.clone()))
                 .collect();
-            let m = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| r * 3 + c);
-            let (v, m) = if_equal(a, b, |rw| (rw.array(v), rw.matrix(m))).unwrap();
+            let v = if_equal(a, b, |rw| rw.array(v)).unwrap();
             assert_eq!(drops.get(), 0);
-            assert_eq!((*m.at(U0, U2), *m.at(U1, U0)), (2, 3));
             drop(v);
             assert_eq!(drops.get(), 3);
         };
-    }
-
-    #[test]
-    #[entype]
-    fn a_matrix_becomes_square() {
-        use entype::proof::UsizeBounds;
-
-        let r = entype!({ 3 });
-        let c = entype!({ 3 });
-        let m = Matrix::from_fn_with(r, c, |i, j| i * 3 + j);
-        // With `c` replaced by `r`, the matrix is `r` by `r`, so it
-        // multiplies with itself and the product cannot fail.
-        let corner = if_equal(r, c, |rw| {
-            let m = rw.matrix(m);
-            let square = m.dot(&m);
-            let zero = 0.below(square.rows()).unwrap();
-            *square.at(zero, zero)
-        });
-        // Row 0 is 0, 1, 2 and column 0 is 0, 3, 6.
-        assert_eq!(corner, Some(3 + 12));
     }
 }

@@ -9,4 +9,5 @@
 // there they would load this build's `serde` next to the nested build's, which
 // has the same crate ID but not the same contents, and rustc rejects the pair.
 use entype as _;
+use entype_matrix as _;
 use serde_json as _;

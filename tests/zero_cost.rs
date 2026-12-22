@@ -19,7 +19,6 @@ use entype::algebra::*;
 use entype::array::{Array, Iter, View, span};
 use entype::entype;
 use entype::iter::{Counted, FixedIterator, IntoFixedIterator, indices, once, range, repeat};
-use entype::matrix::Matrix;
 use entype::nat::__private::Dynamic;
 use entype::nat::Nat;
 use entype::proof::{InRange, UsizeBounds};
@@ -259,22 +258,6 @@ fn cast_static_array<Cx: Context>(rw: ColsAreRows<'_, Cx>, a: Array<U8, u64>) ->
     rw.array(a)
 }
 
-/// `rows` by `cols` to `rows` by `rows`.
-fn cast_matrix<Cx: Context>(
-    rw: ColsAreRows<'_, Cx>,
-    m: Matrix<Rows<Cx>, Cols<Cx>, u64>,
-) -> Matrix<Rows<Cx>, Rows<Cx>, u64> {
-    rw.matrix(m)
-}
-
-/// A static shape: the matrix is only moved.
-fn cast_static_matrix<Cx: Context>(
-    rw: ColsAreRows<'_, Cx>,
-    m: Matrix<U2, U3, u64>,
-) -> Matrix<U2, U3, u64> {
-    rw.matrix(m)
-}
-
 #[test]
 fn casts_after_if_equal_cost_nothing() {
     assert_ir!(
@@ -287,9 +270,7 @@ fn casts_after_if_equal_cost_nothing() {
         cast_count::<Grid>,
         cast_array::<Grid>,
         cast_sum_array::<Grid>,
-        cast_static_array::<Grid>,
-        cast_matrix::<Grid>,
-        cast_static_matrix::<Grid>
+        cast_static_array::<Grid>
     );
 }
 
@@ -381,11 +362,6 @@ fn from_rust_array(x: [u32; 4]) -> Array<U4, u32> {
     x.into()
 }
 
-/// `Matrix::new`: the nested Rust array moves in as it is.
-fn matrix_from_rust_arrays(x: [[u32; 3]; 2]) -> Matrix<U2, U3, u32> {
-    Matrix::new(x)
-}
-
 #[test]
 fn from_a_rust_array_cannot_panic() {
     assert_ir!(
@@ -394,12 +370,9 @@ fn from_a_rust_array_cannot_panic() {
             & branches.len().eq(0)
             & basic_blocks.len().eq(1)
             & allocas.len().eq(0),
-        from_rust_array,
-        matrix_from_rust_arrays
+        from_rust_array
     );
     assert_eq!(*from_rust_array([1, 2, 3, 4]), [1, 2, 3, 4]);
-    let m = matrix_from_rust_arrays([[1, 2, 3], [4, 5, 6]]);
-    assert_eq!((m[(U0, U2)], m[(U1, U0)]), (3, 4));
 }
 
 #[test]
@@ -499,39 +472,18 @@ fn last_of_a_run_time_length<Cx: Context>(a: &Array<Inc<Rows<Cx>>, u64>) -> u64 
     *a.last()
 }
 
-/// A matrix read by static numbers: two loads.
-fn matrix_at(m: &Matrix<U2, U3, u32>) -> u32 {
-    m.at(U1, U2).wrapping_add(m[(U0, U1)])
-}
-
-/// A matrix of run-time shape read by proofs: a multiply, an add and a load.
-fn matrix_by_proofs<Cx: Context>(
-    m: &Matrix<Rows<Cx>, Cols<Cx>, u32>,
-    row: InRange<U0, usize, Rows<Cx>>,
-    column: InRange<U0, usize, Cols<Cx>>,
-) -> u32 {
-    m[(row, column)]
-}
-
-/// `dot` of static shapes: the types prove the inner sizes equal, and the
-/// loops read the cells with no check.
-fn matrix_dot(a: &Matrix<U2, U3, u32>, b: &Matrix<U3, U2, u32>) -> Matrix<U2, U2, u32> {
-    a.dot(b)
-}
-
 #[test]
 fn loops_over_run_time_lengths_check_no_index() {
     // A loop has branches; what matters is that no check is left.
     assert_ir!(
         no_panic & calls.len().eq(0),
         sum_by_fixed_iter::<Grid>,
-        double_through_a_view::<Grid>,
-        matrix_dot
+        double_through_a_view::<Grid>
     );
 }
 
 #[test]
-fn views_and_matrix_indexing_check_nothing() {
+fn views_check_nothing() {
     assert_ir!(
         no_panic
             & calls.len().eq(0)
@@ -545,9 +497,7 @@ fn views_and_matrix_indexing_check_nothing() {
         view_first_and_last,
         last_of_a_run_time_length::<Grid>,
         view_by_proof::<Grid>,
-        split_then_index::<Grid>,
-        matrix_at,
-        matrix_by_proofs::<Grid>
+        split_then_index::<Grid>
     );
 }
 
@@ -579,15 +529,6 @@ fn the_unchecked_functions_compute_what_they_claim() {
     let q = 1.below(m).unwrap();
     assert_eq!(split_then_index(&e, n, q), 5);
     assert_eq!(index_a_part_of_a_run_time_length(&e, n, q), 5);
-
-    let s: Matrix<U2, U3, u32> = Matrix::new([[1, 2, 3], [4, 5, 6]]);
-    assert_eq!(matrix_at(&s), 6 + 2);
-    let t: Matrix<U3, U2, u32> = Matrix::new([[1, 0], [0, 1], [1, 1]]);
-    assert_eq!(matrix_dot(&s, &t), Matrix::new([[4, 5], [10, 11]]));
-
-    let g = Matrix::from_fn_with(n, m, |r, c| (r * 10 + c) as u32);
-    let (row, column) = (3.below(n).unwrap(), 1.below(m).unwrap());
-    assert_eq!(matrix_by_proofs(&g, row, column), 31);
 }
 
 // ---------------------------------------------------------------------------
@@ -911,7 +852,7 @@ fn a_loop_over_a_short_static_array_is_one_block() {
 }
 
 // ---------------------------------------------------------------------------
-// Building arrays and matrices out of others
+// Building arrays out of others
 // ---------------------------------------------------------------------------
 //
 // At these lengths the steps are not all inlined, so a check left inside one
@@ -932,17 +873,6 @@ fn split_32(a: Array<U32, u32>) -> (Array<U16, u32>, Array<U16, u32>) {
     a.into_split_at(U16)
 }
 
-/// `from_diag`: the row and column of each cell come from a division with no
-/// check for zero.
-fn diag_8(d: Array<U8, u32>) -> Matrix<U8, U8, u32> {
-    Matrix::from_diag(U8::default(), U8::default(), d)
-}
-
-/// `kron`: likewise.
-fn kron_3(a: &Matrix<U3, U3, u32>, b: &Matrix<U3, U3, u32>) -> Matrix<U9, U9, u32> {
-    a.kron(b)
-}
-
 #[test]
 fn building_out_of_others_cannot_panic() {
     assert_ir!(
@@ -951,8 +881,6 @@ fn building_out_of_others_cannot_panic() {
         pop_from_32,
         split_32
     );
-    // The builder of the storage may be left a call here; it cannot panic.
-    assert_ir!(no_panic, diag_8, kron_3);
 
     let a: Array<U32, u32> = range(Z, U32).map(|i| i as u32).collect();
     let (rest, last) = pop_from_32(a);
@@ -960,12 +888,6 @@ fn building_out_of_others_cannot_panic() {
     assert_eq!((push_to_31(rest)[U31], push_to_31(rest)[U30]), (99, 30));
     let (head, tail) = split_32(a);
     assert_eq!((head[U15], tail[U0]), (15, 16));
-    let d = diag_8(range(Z, U8).map(|i| i as u32 + 1).collect());
-    assert_eq!((d[(U7, U7)], d[(U7, U6)]), (8, 0));
-    let m: Matrix<U3, U3, u32> = range(Z, U9).map(|i| i as u32).collect();
-    let k = kron_3(&m, &m);
-    assert_eq!(k[(U8, U8)], 8 * 8);
-    assert_eq!(k[(U4, U5)], m[(U1, U1)] * m[(U1, U2)]);
 }
 
 // ---------------------------------------------------------------------------
@@ -1038,8 +960,6 @@ fn the_functions_compute_what_they_claim() {
         let c: Array<_, u64> = range(Z, cols).map(|i| i as u64).collect();
         let both: Array<_, u64> = range(Z, rows.nat_add(cols)).map(|i| i as u64).collect();
         let fixed: Array<U8, u64> = range(Z, U8::default()).map(|i| i as u64).collect();
-        let m = Matrix::from_fn_with(rows, cols, |r, c| (r * 2 + c) as u64);
-        let fixed_m = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| (r * 3 + c) as u64);
         let at = c.as_ptr();
         if_equal(rows, cols, |rw| {
             assert_eq!(cast_number(rw, rows.nat_add(cols)).value(), 4);
@@ -1048,10 +968,6 @@ fn the_functions_compute_what_they_claim() {
             assert_eq!((c.as_ptr(), &**c), (at, &[0, 1][..]));
             assert_eq!(*cast_sum_array(rw, both), [0, 1, 2, 3]);
             assert_eq!(*cast_static_array(rw, fixed), [0, 1, 2, 3, 4, 5, 6, 7]);
-            let m = cast_matrix(rw, m);
-            let one = 1.below(m.rows()).unwrap();
-            assert_eq!(*m.at(one, one), 3);
-            assert_eq!(*cast_static_matrix(rw, fixed_m).at(U1, U2), 5);
         })
         .unwrap();
     };

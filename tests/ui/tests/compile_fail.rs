@@ -1254,32 +1254,33 @@ mod fail_range_unordered_labels {
 /// the type of the columns.
 #[subcrate(
     ::entype,
-    should_error = "E0308",
-    should_error = "expected `&Matrix<D3<Z>, _, usize>`"
+    ::entype_matrix,
+    should_error = "E0271",
+    should_error = "expected `D3<Z>`, found `D2<Z>`"
 )]
 mod fail_dot_of_unequal_inner_sizes {
     use entype::algebra::{U2, U3};
-    use entype::matrix::Matrix;
+    use entype_matrix::{Matrix, RowMajor};
 
     pub fn f() {
-        let a = Matrix::from_fn_with(U2::default(), U3::default(), |r, c| r + c);
-        let b = Matrix::from_fn_with(U2::default(), U2::default(), |r, c| r * c);
+        let a = RowMajor::from_fn_with(U2::default(), U3::default(), |r, c| r + c);
+        let b = RowMajor::from_fn_with(U2::default(), U2::default(), |r, c| r * c);
         let _ = a.dot(&b);
     }
 }
 
 /// Two labels are two numbers, even with equal values: `dot` needs them shown
 /// equal on purpose first, as with `if_equal`.
-#[subcrate(::entype, should_error = "E0308")]
+#[subcrate(::entype, ::entype_matrix, should_error = "E0271")]
 mod fail_dot_of_two_labels {
     use entype::entype;
-    use entype::matrix::Matrix;
+    use entype_matrix::{Matrix, RowMajor};
 
     #[entype]
     pub fn f(x: usize, y: usize) {
         let rows = entype!(x);
         let cols = entype!(y);
-        let m = Matrix::from_fn_with(rows, cols, |r, c| r + c);
+        let m = RowMajor::from_fn_with(rows, cols, |r, c| r + c);
         let _ = m.dot(&m);
     }
 }
@@ -3252,38 +3253,41 @@ mod fail_operator_usize {
 /// A 2×3 matrix takes 6 items, by type, and a range of 5 is refused.
 #[subcrate(
     ::entype,
+    ::entype_matrix,
     should_error = "E0271",
     should_error = "expected `D6<Z>`, found `D5<Z>`"
 )]
 mod fail_shape_of_the_wrong_count {
     use entype::algebra::{U2, U3, U5, Z};
     use entype::iter::range;
-    use entype::matrix::Matrix;
+    use entype_matrix::RowMajor;
 
     pub fn f() {
-        let _ = Matrix::shape(U2::default(), U3::default(), range(Z, U5::default()));
+        let _ = RowMajor::shape(U2::default(), U3::default(), range(Z, U5::default()));
     }
 }
 
 /// A 2×3 matrix has 2 diagonal cells, by type, and 3 items are refused.
 #[subcrate(
     ::entype,
+    ::entype_matrix,
     should_error = "E0271",
     should_error = "expected `D2<Z>`, found `D3<Z>`"
 )]
 mod fail_from_diag_of_the_wrong_count {
     use entype::algebra::{U2, U3, Z};
     use entype::iter::range;
-    use entype::matrix::Matrix;
+    use entype_matrix::RowMajor;
 
     pub fn f() {
-        let _ = Matrix::from_diag(U2::default(), U3::default(), range(Z, U3::default()));
+        let _ = RowMajor::from_diag(U2::default(), U3::default(), range(Z, U3::default()));
     }
 }
 
 /// Two labels are two unrelated numbers, so the smaller is not known.
 #[subcrate(
     ::entype,
+    ::entype_matrix,
     should_error = "E0277",
     should_error = "cannot take the smaller of"
 )]
@@ -3291,44 +3295,46 @@ mod fail_from_diag_of_unrelated_labels {
     use entype::algebra::Z;
     use entype::entype;
     use entype::iter::range;
-    use entype::matrix::Matrix;
+    use entype_matrix::RowMajor;
 
     #[entype]
     pub fn f() {
         let r = entype!({ 2 });
         let c = entype!({ 3 });
-        let _ = Matrix::from_diag(r, c, range(Z, r));
+        let _ = RowMajor::from_diag(r, c, range(Z, r));
     }
 }
 
 /// A 2×3 matrix collects 6 items, by type, and a range of 5 is refused.
 #[subcrate(
     ::entype,
+    ::entype_matrix,
     should_error = "E0271",
     should_error = "expected `D5<Z>`, found `D6<Z>`"
 )]
 mod fail_collect_a_matrix_of_the_wrong_count {
     use entype::algebra::{U2, U3, U5, Z};
     use entype::iter::{FixedIterator, range};
-    use entype::matrix::Matrix;
+    use entype_matrix::RowMajor;
 
     pub fn f() {
-        let _: Matrix<U2, U3, usize> = range(Z, U5::default()).collect();
+        let _: RowMajor<U2, U3, usize> = range(Z, U5::default()).collect();
     }
 }
 
 /// 2×3 is 6 cells and 2×2 is 4, by type, so the reshape is refused.
 #[subcrate(
     ::entype,
+    ::entype_matrix,
     should_error = "E0271",
     should_error = "expected `D6<Z>`, found `D4<Z>`"
 )]
 mod fail_reshape_to_another_count {
     use entype::algebra::{U2, U3};
-    use entype::matrix::Matrix;
+    use entype_matrix::RowMajor;
 
     pub fn f() {
-        let m: Matrix<U2, U3, i32> = Matrix::new([[1, 2, 3], [4, 5, 6]]);
+        let m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
         let _ = m.reshape(U2::default(), U2::default());
     }
 }
@@ -3336,14 +3342,15 @@ mod fail_reshape_to_another_count {
 /// A 2×3 matrix has rows 0 and 1, so row 2 is refused by type.
 #[subcrate(
     ::entype,
+    ::entype_matrix,
     should_error = "E0277",
     should_error = "does not show that a number lies in `Z..D2<Z>`"
 )]
 mod fail_matrix_at_a_row_out_of_range {
     use entype::algebra::{U0, U2, U3};
-    use entype::matrix::Matrix;
+    use entype_matrix::{Matrix, RowMajor};
 
-    pub fn f(m: &Matrix<U2, U3, i32>) -> i32 {
+    pub fn f(m: &RowMajor<U2, U3, i32>) -> i32 {
         *m.at(U2, U0)
     }
 }
@@ -3351,14 +3358,15 @@ mod fail_matrix_at_a_row_out_of_range {
 /// Indexing checks by type too: a 2×3 matrix has no column 3.
 #[subcrate(
     ::entype,
+    ::entype_matrix,
     should_error = "E0277",
     should_error = "does not show that a number lies in `Z..D3<Z>`"
 )]
 mod fail_matrix_index_a_column_out_of_range {
     use entype::algebra::{U0, U2, U3};
-    use entype::matrix::Matrix;
+    use entype_matrix::RowMajor;
 
-    pub fn f(m: &Matrix<U2, U3, i32>) -> i32 {
+    pub fn f(m: &RowMajor<U2, U3, i32>) -> i32 {
         m[(U0, U3)]
     }
 }

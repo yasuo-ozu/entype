@@ -193,24 +193,16 @@ mod sealed {
         ///
         /// # Safety
         ///
-        /// `storage` must have been built by this trait's methods, for a number
-        /// of this type. From any other storage, a labeled number could get a
+        /// `storage` must hold a number of this type of elements, as for
+        /// `elements_dim`. From any other storage, a labeled number could get a
         /// value that its labels do not have.
         #[allow(unsafe_code)]
         unsafe fn repr_dim<T>(storage: &Self::Repr<T>) -> Self;
 
-        /// Frees `storage` in place without dropping its elements, which the
-        /// caller has already moved out or dropped. Storage held inline owns
-        /// nothing more, so by default this does nothing. It never reads the
-        /// storage as a whole: its elements may no longer be valid.
-        ///
-        /// # Safety
-        ///
-        /// `storage` is not used after this.
-        #[allow(unsafe_code)]
-        unsafe fn repr_free_cells<T>(storage: &mut core::mem::ManuallyDrop<Self::Repr<T>>) {
-            let _ = storage;
-        }
+        /// The same storage, as it is, with each element in a `MaybeUninit`:
+        /// the inline storage read as such, or the same box. Dropping it then
+        /// frees a box but drops no element.
+        fn repr_into_uninit<T>(storage: Self::Repr<T>) -> Self::Repr<core::mem::MaybeUninit<T>>;
 
         /// The storage as std holds it, as it is: for a static number, `Ok`
         /// with the Rust array of its elements, laid out as the storage is;

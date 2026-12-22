@@ -99,12 +99,13 @@ use core::marker::PhantomData;
 ///
 /// # Safety
 ///
-/// An impl makes two promises:
+/// An impl makes three promises:
 ///
 /// - `count` returns the same number every time.
 /// - None of the first `count().value()` calls to
 ///   [`next_unchecked`](Self::next_unchecked) runs out of items. Each call
 ///   returns an item or panics.
+/// - A clone has the same count, and runs out no sooner than the original.
 ///
 /// For a [`DoubleEndedFixedIterator`], the second promise covers the calls to
 /// `next_unchecked` and `next_back_unchecked` together.
@@ -138,9 +139,12 @@ pub unsafe trait FixedIterator {
     ///   `count().value()` times. For a [`DoubleEndedFixedIterator`], count
     ///   the calls to `next_back_unchecked` too.
     /// - Code that receives a `FixedIterator` by value may call it that many
-    ///   times. So after you call `next_unchecked`, do not pass the iterator
-    ///   to other code.
+    ///   times. So after you call `next_unchecked`, do not pass the iterator,
+    ///   or a clone made after that, to other code.
     /// - Once a call has panicked, do not call either method again.
+    ///
+    /// The calls made on an iterator before it is cloned count as calls on
+    /// the clone too.
     #[allow(unsafe_code)]
     unsafe fn next_unchecked(&mut self) -> Self::Item;
 
@@ -1032,7 +1036,7 @@ pub struct Counted<I> {
 
 impl<I: FixedIterator> Counted<I> {
     /// Wraps `iter`. `next_unchecked` must not have been called on `iter`
-    /// yet.
+    /// yet, not even before it was cloned.
     pub fn new(iter: I) -> Self {
         let left = iter.count().value();
         Counted { iter, left }
@@ -1051,7 +1055,8 @@ impl<I: FixedIterator> Iterator for Counted<I> {
         self.left = 0;
         // SAFETY: `left` started at `count()` on an iterator that had not been
         // advanced, goes down by one per call to either end, and is 0 for
-        // good once a call has panicked.
+        // good once a call has panicked. A clone copies `left`, and its clone
+        // of `iter` runs out no sooner (see `FixedIterator`).
         let item = unsafe { self.iter.next_unchecked() };
         self.left = left;
         Some(item)
@@ -1130,7 +1135,8 @@ into_counted! {
 ///
 /// The length comes from [`ExactSizeIterator::len`], which may be wrong. So
 /// each item is checked: if the iterator runs out before its count,
-/// `next_unchecked` panics. Extra items are never yielded.
+/// `next_unchecked` panics. Extra items are never yielded from the front, but
+/// `next_back_unchecked` takes from the real end, so it yields them first.
 #[derive(Clone, Debug)]
 pub struct LabeledIter<I, N> {
     iter: I,

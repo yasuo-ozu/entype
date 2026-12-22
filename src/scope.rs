@@ -110,8 +110,9 @@
 //!
 //! All numbers with the type of one label hold the same value. Each `entype!`
 //! makes its label at most once per run, and no label leaves its block, so two
-//! runs never share a lifetime. Keys only decide whether labels combine: a
-//! clash of keys is a compile error, never a wrong result.
+//! runs never share a lifetime, unless one block is inside the other. Then
+//! only the inner block's larger key keeps their labels apart. A clash of keys
+//! between two functions is a compile error, never a wrong result.
 //!
 //! # Generic code
 //!
@@ -348,7 +349,7 @@ type LabelForm<S> = CCons<Z, CCons<S, CNil>>;
 /// once and each slot is used up by one call, so no label is given out
 /// twice in one run of the block.
 ///
-/// Why no two runs share `'h`: `'h` borrows the place, a local of the block,
+/// Why two runs are two contexts: `'h` borrows the place, a local of the block,
 /// so it cannot cover the place's drop at the end of the block, and a label
 /// is live only where `'h` is. Two contexts can be one type only with one
 /// key, and two contexts with one key are never alive together: a block's
@@ -371,8 +372,8 @@ type LabelForm<S> = CCons<Z, CCons<S, CNil>>;
 ///
 /// This is the trick of the `generativity` crate, without its drop guard: the
 /// guard keeps two brands made in one scope apart, and `#[entype]` never makes
-/// two in one scope. So labels of two runs never have one type, whatever
-/// their keys.
+/// two in one scope. A block's context and those of the blocks around it are
+/// alive together, so there the keys, not the lifetimes, keep them apart.
 #[doc(hidden)]
 pub mod __private {
     use super::FirstSlot;
@@ -386,7 +387,7 @@ pub mod __private {
     ///   and [`After`] another key for a block inside another block.
     ///
     /// Two contexts are one only when both `'h` and `K` are the same. Two runs
-    /// never share a lifetime, so their labels never meet. See
+    /// with one key never share a lifetime, so their labels never meet. See
     /// [Blocks and contexts](super#blocks-and-contexts).
     ///
     /// ```
@@ -568,10 +569,12 @@ pub mod __private {
     ///
     /// # Safety
     ///
-    /// Only the macros call it, once per place, with one place per block, a
-    /// local of that block. A second call with the same place would give out
-    /// each label twice, and a second place in one block could be made the
-    /// same context as the first.
+    /// Only the macros call it, once per place, with one place per block: a
+    /// new local of that block, not a promoted `&'static Place`. `K` differs
+    /// from the key of each context around it in the same body. A second call
+    /// with the same place would give out each label twice, and a second place
+    /// in one block, or the place of a block around it with the same key, could
+    /// be made the same context as the first.
     #[allow(unsafe_code)]
     pub unsafe fn binder<'h, K>(_place: &'h Place) -> Binder<Ctx<'h, K>, FirstSlot> {
         Binder { next: PhantomData }

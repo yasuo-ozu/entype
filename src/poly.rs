@@ -472,6 +472,10 @@ impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
         storage.absurd()
     }
 
+    fn repr_into_uninit<T>(storage: Self::Repr<T>) -> Self::Repr<core::mem::MaybeUninit<T>> {
+        storage.absurd()
+    }
+
     poly_elements!();
 }
 
@@ -514,12 +518,12 @@ impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
     poly_elements!();
 
     #[allow(unsafe_code)]
-    unsafe fn repr_free_cells<T>(storage: &mut core::mem::ManuallyDrop<Box<[T]>>) {
-        // SAFETY: the caller does not use `storage` after this. Only the box
-        // is read, not its elements.
-        let cells: *mut [T] = Box::into_raw(unsafe { core::mem::ManuallyDrop::take(storage) });
-        // SAFETY: `ManuallyDrop<T>` has the layout of `T`, so this box frees
-        // the same allocation, and it drops no element.
-        drop(unsafe { Box::from_raw(cells as *mut [core::mem::ManuallyDrop<T>]) });
+    #[inline(always)]
+    fn repr_into_uninit<T>(storage: Box<[T]>) -> Box<[core::mem::MaybeUninit<T>]> {
+        let cells = Box::into_raw(storage) as *mut [core::mem::MaybeUninit<T>];
+        // SAFETY: `MaybeUninit<T>` has the layout of `T`, so this box owns the
+        // same allocation, with the same layout and length, and every element
+        // in it is a valid `MaybeUninit<T>`.
+        unsafe { Box::from_raw(cells) }
     }
 }

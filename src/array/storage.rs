@@ -317,19 +317,27 @@ impl<T> Cells<T> for Box<[T]> {
 // How a number stores an array's elements
 // ---------------------------------------------------------------------------
 
-/// Static storage read out as the Rust array it is laid out as.
+/// Static storage read out as a type laid out as it is: the Rust array, or
+/// the same storage of `MaybeUninit<T>`. A check when the code is built makes
+/// sure the sizes agree.
 ///
 /// # Safety
 ///
-/// `S` is laid out as `[T; N]`, as static storage is: the `layout` tests
-/// check it.
-#[cfg(feature = "alloc")]
+/// `U` is laid out as `S`, and the elements of `S` are valid in `U`. Static
+/// storage is laid out as `[T; N]`: the digits' `elements_as_slice` says why.
 #[allow(unsafe_code)]
 #[inline(always)]
-unsafe fn into_rust_array<S, T, const N: usize>(storage: S) -> [T; N] {
+unsafe fn read_as<S, U>(storage: S) -> U {
+    const {
+        assert!(
+            core::mem::size_of::<S>() == core::mem::size_of::<U>()
+                && core::mem::align_of::<S>() == core::mem::align_of::<U>(),
+            "the storage is not laid out as the type it is read as"
+        );
+    }
     let storage = core::mem::ManuallyDrop::new(storage);
     // SAFETY: the caller's promise. The storage is read once, and not dropped.
-    unsafe { core::ptr::read((&*storage as *const S).cast::<[T; N]>()) }
+    unsafe { core::ptr::read((&*storage as *const S).cast::<U>()) }
 }
 
 impl crate::sealed::Backing for Z {
@@ -342,7 +350,12 @@ impl crate::sealed::Backing for Z {
     unsafe fn repr_into_std<T, const N: usize>(storage: Empty<T>) -> Result<[T; N], Box<[T]>> {
         // SAFETY: `N` is zero, the caller's promise, and `Empty` is laid out
         // as `[T; 0]`.
-        Ok(unsafe { into_rust_array(storage) })
+        Ok(unsafe { read_as(storage) })
+    }
+
+    #[inline(always)]
+    fn repr_into_uninit<T>(_: Empty<T>) -> Empty<MaybeUninit<T>> {
+        Empty([])
     }
 
     fn repr_from_fn<T>(self, _: impl FnMut(usize) -> T) -> Empty<T> {
@@ -470,7 +483,17 @@ macro_rules! digit_lengths {
             ) -> Result<[T; LEN], Box<[T]>> {
                 // SAFETY: `LEN` is this number, the caller's promise, and the
                 // storage is laid out as `[T; LEN]`.
-                Ok(unsafe { into_rust_array(storage) })
+                Ok(unsafe { read_as(storage) })
+            }
+
+            #[allow(unsafe_code)]
+            #[inline(always)]
+            fn repr_into_uninit<T>(storage: Self::Repr<T>) -> Self::Repr<MaybeUninit<T>> {
+                // SAFETY: as for `elements_as_slice`, the storage of `T` is
+                // laid out as `[T; LEN]`, and that of `MaybeUninit<T>` as
+                // `[MaybeUninit<T>; LEN]`: the same, as `MaybeUninit<T>` has
+                // the layout of `T`. Every `T` is a valid `MaybeUninit<T>`.
+                unsafe { read_as(storage) }
             }
 
             #[inline(always)]
@@ -550,10 +573,10 @@ macro_rules! digit_lengths {
                 // built only from `Empty`, `Halves` and `Snoc`. Those are
                 // `#[repr(C)]` with fields that are `T`s or such trees, so it
                 // has the layout of `[T; LEN]`, `LEN` being `8 * N::USIZE + k`
-                // (the `layout` tests check it), every element initialized, in index
-                // order. `LEN` is worked out when the code is built (see
-                // `digit_len!`), so it is the length the storage has, never one
-                // that wrapped.
+                // (the `layout` tests check a few lengths), every element
+                // initialized, in index order. `LEN` is worked out when the
+                // code is built (see `digit_len!`), so it is the length the
+                // storage has, never one that wrapped.
                 unsafe {
                     core::slice::from_raw_parts(
                         (storage as *const Self::Repr<T>).cast::<T>(),

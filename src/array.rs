@@ -168,8 +168,9 @@ impl<D: Nat, T> Array<D, T> {
     #[allow(unsafe_code)]
     #[inline(always)]
     pub fn dim(&self) -> D {
-        // SAFETY: every constructor builds `storage` for a number of type `D`
-        // with `D`'s methods, and nothing changes its length after.
+        // SAFETY: for a labeled `D`, every constructor gives the box as many
+        // elements as `D`'s value, and nothing changes its length after. A
+        // static `D`'s storage has that many by its type.
         unsafe { D::repr_dim(&self.storage) }
     }
 
@@ -425,9 +426,9 @@ impl<D: Static, T> Array<D, T> {
         }
         let items = core::mem::ManuallyDrop::new(items);
         // SAFETY: for a static `D`, the storage has the layout of `[T; D]`
-        // (the `layout` tests in `storage.rs` check it), and the caller
-        // promises `A` has it too. `items`
-        // is not dropped, so each element moves once.
+        // (`elements_as_slice` in `storage.rs` says why), and the caller
+        // promises `A` has it too. `items` is not dropped, so each element
+        // moves once.
         let storage = unsafe { core::ptr::read((&*items as *const A).cast::<Repr<D, T>>()) };
         Array { storage }
     }
@@ -505,7 +506,10 @@ impl<D: Nat, T> IntoIterator for Array<D, T> {
 /// yet moved out. The count is the length, so it never checks where the
 /// elements end. When it is dropped, it drops the elements not moved out.
 pub struct IntoIter<D: Nat, T> {
-    storage: core::mem::ManuallyDrop<Repr<D, T>>,
+    // `MaybeUninit`, as in std's `array::IntoIter`: an element moved out is
+    // never a `T` again, so moving the iterator copies no invalid `T`.
+    // Dropping it drops no element.
+    storage: Repr<D, core::mem::MaybeUninit<T>>,
     front: usize,
     back: usize,
     dim: D,
@@ -513,10 +517,13 @@ pub struct IntoIter<D: Nat, T> {
 
 impl<D: Nat, T> IntoIter<D, T> {
     /// The first element of the storage. Read again on each call, since
-    /// storage held inline moves with the iterator.
+    /// storage held inline moves with the iterator. It borrows the storage
+    /// only as `MaybeUninit`s, never as `T`s.
     #[inline(always)]
     fn base(&mut self) -> *mut T {
-        D::elements_as_mut_slice(D::repr_as_elements_mut(&mut self.storage)).as_mut_ptr()
+        D::elements_as_mut_slice(D::repr_as_elements_mut(&mut self.storage))
+            .as_mut_ptr()
+            .cast::<T>()
     }
 }
 
@@ -567,12 +574,11 @@ impl<D: Nat, T> Drop for IntoIter<D, T> {
             back.wrapping_sub(front),
         );
         // SAFETY: the elements from `front` up to `back` are the ones not
-        // moved out, so each is dropped once. Then the storage is freed
-        // without dropping any element again, and it is not used after.
-        unsafe {
-            core::ptr::drop_in_place(rest);
-            D::repr_free_cells(&mut self.storage);
-        }
+        // moved out, so each is dropped once.
+        unsafe { core::ptr::drop_in_place(rest) };
+        // Then `storage` is dropped, even if an element's drop panics, as the
+        // buffer of a `Vec` is. That frees a box, if there is one, and drops
+        // no element.
     }
 }
 
@@ -605,7 +611,7 @@ impl<D: Nat, T> IntoFixedIterator for Array<D, T> {
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
         let dim = self.dim();
         IntoIter {
-            storage: core::mem::ManuallyDrop::new(self.storage),
+            storage: D::repr_into_uninit(self.storage),
             front: 0,
             back: dim.value(),
             dim,

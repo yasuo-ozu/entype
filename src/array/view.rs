@@ -81,7 +81,8 @@ impl<D: Nat, T> View<D, T> {
     /// # Safety
     ///
     /// For `'r`, `first` points to `dim` elements of `T` in a row, which
-    /// nothing writes, as for [`core::slice::from_raw_parts`].
+    /// nothing mutates except inside an `UnsafeCell`, as for
+    /// [`core::slice::from_raw_parts`].
     #[allow(unsafe_code)]
     #[inline(always)]
     pub(crate) unsafe fn from_raw_parts<'r>(first: *const T, dim: D) -> &'r Self {
@@ -436,12 +437,12 @@ impl<D: Nat, T, P: Within<U0, D>> core::ops::IndexMut<P> for View<D, T> {
 }
 
 /// The index that `index` is evidence for. It is less than `len`, the length
-/// of a view of length `D`: `Within` is sealed, so `index` is a proof checked
-/// at run time that its number or index is below a bound that `NatCmp` puts at
-/// or below `D`, or a number whose type `NatCmp` puts below `D`. Those
-/// comparisons are true: `Nat` is sealed, and each static number has one type
-/// (`D0` needs a tail that is not zero). Every number of type `D` holds the
-/// length.
+/// of a view of length `D`: `Within` is sealed, so `index` is a proof, which
+/// holds by a check at run time or by the types, that its number or index is
+/// below a bound that `NatCmp` puts at or below `D`, or a number whose type
+/// `NatCmp` puts below `D`. Those comparisons are true: `Nat` is sealed, and
+/// each static number has one type (`D0` needs a tail that is not zero). Every
+/// number of type `D` holds the length.
 #[inline(always)]
 fn proven_index<D: Nat, P: Within<U0, D>>(index: P, len: usize) -> usize {
     let i = index.n().to_usize();
@@ -745,10 +746,11 @@ impl<'a, D: Nat, T> FixedIterMut<'a, D, T> {
 // Zero cost: each step is one pointer add, with no compare against the end.
 // `tests/zero_cost.rs` checks a loop over a run-time length has no panic or
 // call.
-// SAFETY: `count` is the stored `dim`, the number of elements between the two
-// pointers. Each call takes one element from its end and moves that end
-// inward. The caller makes at most `dim` calls in all, so the ends never pass
-// each other, and every element taken is one of the array's.
+// SAFETY: `count` is the stored `dim`, the length of the slice the two
+// pointers came from. Each call takes one element from its end and moves that
+// end inward by the size of `T`, which may be zero. The caller makes at most
+// `dim` calls in all, so the ends never pass each other, and every element
+// taken is one of the slice's.
 #[allow(unsafe_code)]
 unsafe impl<'a, D: Nat, T> FixedIterator for FixedIter<'a, D, T> {
     type Item = &'a T;
@@ -763,7 +765,7 @@ unsafe impl<'a, D: Nat, T> FixedIterator for FixedIter<'a, D, T> {
     unsafe fn next_unchecked(&mut self) -> &'a T {
         let item = self.front;
         self.front = item.wrapping_add(1);
-        // SAFETY: `item` is before `back`, as the impl's comment says.
+        // SAFETY: as the impl's comment says, `item` is one of the slice's.
         unsafe { &*item }
     }
 }

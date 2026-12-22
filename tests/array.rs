@@ -563,6 +563,60 @@ fn into_iter_drops_each_element_once() {
 }
 
 #[test]
+fn into_iter_moves_after_a_boxed_element_is_dropped() {
+    let dropped = core::cell::Cell::new(0);
+    // A static length: the storage moves with the iterator, slots of boxes
+    // already dropped too.
+    let a: Array<U4, Box<Drops<'_>>> = range(Z, U4).map(|_| Box::new(Drops(&dropped))).collect();
+    let mut it = a.into_iter();
+    drop(it.next());
+    drop(it.next_back());
+    let mut it = Box::new(std::hint::black_box(it));
+    drop(it.next());
+    assert_eq!(dropped.get(), 3);
+    let rest: Vec<_> = (*it).collect();
+    assert_eq!((rest.len(), dropped.get()), (1, 3));
+    drop(rest);
+    assert_eq!(dropped.get(), 4);
+
+    // Moved, then dropped with elements left.
+    let b: Array<U3, Box<Drops<'_>>> = range(Z, U3).map(|_| Box::new(Drops(&dropped))).collect();
+    let mut it = b.into_iter();
+    drop(it.next());
+    drop(std::hint::black_box(it));
+    assert_eq!(dropped.get(), 7);
+}
+
+/// Counts drops as `Drops` does, and then panics if it holds `true`.
+struct PanicsOnDrop<'a>(&'a core::cell::Cell<usize>, bool);
+
+impl Drop for PanicsOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+        assert!(!self.1, "a drop that panics");
+    }
+}
+
+#[test]
+#[entype]
+fn into_iter_frees_its_box_when_a_drop_panics() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let dropped = core::cell::Cell::new(0);
+    let n = entype!(4);
+    let a: Array<_, PanicsOnDrop<'_>> = range(Z, n)
+        .map(|i| PanicsOnDrop(&dropped, i == 2))
+        .collect();
+    let mut it = a.into_iter();
+    drop(it.next());
+    let result = catch_unwind(AssertUnwindSafe(move || drop(it)));
+    assert!(result.is_err());
+    // Each element is dropped once, the one after the panic too. Under Miri,
+    // a box not freed would show as a leak.
+    assert_eq!(dropped.get(), 4);
+}
+
+#[test]
 #[entype]
 fn into_std_gives_a_rust_array_or_the_boxed_slice() {
     // A static length: the Rust array, as it is.

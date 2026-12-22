@@ -135,8 +135,8 @@ mod labeled {
     #[entype]
     #[test]
     fn labels() {
-        let n = entype!(3);
-        let m = entype!(4);
+        let n = entype!({ 3 });
+        let m = entype!({ 4 });
         // The same type and value as the methods.
         same_type(n + m, n.nat_add(m));
         same_type(n * m, n.nat_mul(m));
@@ -161,9 +161,9 @@ mod labeled {
     #[entype]
     #[test]
     fn labels_of_two_blocks() {
-        let n = entype!(3);
+        let n = entype!({ 3 });
         let total = {
-            let k = entype!(5);
+            let k = entype!({ 5 });
             // A number of the inner block's context, with `n` as constant.
             let sum = k + n;
             same_type(sum, n + k);
@@ -177,8 +177,8 @@ mod labeled {
     #[entype]
     #[test]
     fn mixed_with_generic_code() {
-        let n = entype!(3);
-        let m = entype!(4);
+        let n = entype!({ 3 });
+        let m = entype!({ 4 });
         same_type(method_sum(n, m), n + m);
         same_type(operator_sum(n, m), n + m);
         same_type(operator_sum(U2, n), n + U2);
@@ -248,7 +248,7 @@ mod labeled {
     #[entype]
     #[test]
     fn a_function_with_labels_of_its_own() {
-        let n = entype!(3);
+        let n = entype!({ 3 });
         assert_eq!(widen(n, 2), 5 + 6);
         assert_eq!(widen(U4, 2), 6 + 6);
         assert_eq!(back(n, 2), 3);
@@ -266,8 +266,8 @@ mod labeled {
     #[entype]
     #[test]
     fn comparisons_of_labels() {
-        let n = entype!(3);
-        let m = entype!(4);
+        let n = entype!({ 3 });
+        let m = entype!({ 4 });
         // Two labels of one context, and a label with a static number: by
         // their values, whatever their types.
         assert!(n != m && n < m && m > n && n <= n + U0);
@@ -278,7 +278,7 @@ mod labeled {
         assert!(sum_is(n, m, U7) && sum_is(U3, U4, n + m));
         {
             // A label of an inner block and one of the outer.
-            let k = entype!(3);
+            let k = entype!({ 3 });
             assert!(k == n && k < m && k + n == n * U2);
         }
     }
@@ -302,8 +302,8 @@ mod labeled {
     #[entype]
     #[test]
     fn checks_at_run_time_still_apply() {
-        let n = entype!(3);
-        let m = entype!(3);
+        let n = entype!({ 3 });
+        let m = entype!({ 3 });
         // `==` compares the values only; `same_as` compares them too and
         // gives the type.
         assert!(m == n);
@@ -380,7 +380,7 @@ mod constants_in_bounds {
     #[entype::entype]
     #[test]
     fn on_labels() {
-        let n = entype!(3);
+        let n = entype!({ 3 });
         same_type(hundred_more(n), n + <Static!(100)>::default());
         assert_eq!(sixty_four_and_sixty_five_more(n), 67 + 68);
         assert_eq!(a_million_more(n), 1_000_003);

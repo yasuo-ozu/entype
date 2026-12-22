@@ -130,9 +130,9 @@ impl<Cx, T> Poly<Cx, T> {
     ///
     /// #[entype]
     /// fn check() {
-    ///     let a = entype!(5);
-    ///     let b = entype!(5);
-    ///     let c = entype!(4);
+    ///     let a = entype!({ 5 });
+    ///     let b = entype!({ 5 });
+    ///     let c = entype!({ 4 });
     ///     assert!(b.same_as(a).is_some()); // `b` with the type of `a`
     ///     assert!(c.same_as(a).is_none());
     /// }

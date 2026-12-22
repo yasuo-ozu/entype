@@ -131,8 +131,8 @@ mod fail_sub_not_proven {
 
     #[entype]
     pub fn f() {
-        let rows = entype!(3);
-        let cols = entype!(2);
+        let rows = entype!({ 3 });
+        let cols = entype!({ 2 });
         let _ = rows.nat_sub(cols);
     }
 }
@@ -145,7 +145,7 @@ mod fail_sub_constant_not_proven {
 
     #[entype]
     pub fn f() {
-        let rows = entype!(3);
+        let rows = entype!({ 3 });
         let _ = rows.nat_sub(U1::default());
     }
 }
@@ -165,8 +165,8 @@ mod fail_min_undecided {
 
     #[entype]
     pub fn f() {
-        let rows = entype!(3);
-        let cols = entype!(2);
+        let rows = entype!({ 3 });
+        let cols = entype!({ 2 });
         let _ = rows.min(cols);
     }
 }
@@ -199,7 +199,7 @@ mod fail_entype_own_label_into_recursion {
 
     #[entype]
     pub fn f() -> usize {
-        let n = entype!(1);
+        let n = entype!({ 1 });
         down(n, 2)
     }
 }
@@ -226,7 +226,7 @@ mod fail_entype_generic_without_bound {
 
     #[entype]
     pub fn f() -> usize {
-        let n = entype!(3);
+        let n = entype!({ 3 });
         widen(n, 2)
     }
 }
@@ -253,7 +253,7 @@ mod fail_entype_generic_operator_without_bound {
 
     #[entype]
     pub fn f() -> usize {
-        let n = entype!(3);
+        let n = entype!({ 3 });
         widen(n, 2)
     }
 }
@@ -503,8 +503,8 @@ mod fail_if_equal_escape {
 
     #[entype]
     pub fn f() {
-        let a = entype!(2);
-        let b = entype!(2);
+        let a = entype!({ 2 });
+        let b = entype!({ 2 });
         let _leaked = if_equal(a, b, |rw| rw);
     }
 }
@@ -521,9 +521,9 @@ mod fail_if_equal_other_label {
 
     #[entype]
     pub fn f() {
-        let a = entype!(2);
-        let b = entype!(2);
-        let c = entype!(2);
+        let a = entype!({ 2 });
+        let b = entype!({ 2 });
+        let c = entype!({ 2 });
         let x: Array<_, _> = range(Z, a).map(|i| i).collect();
         let y: Array<_, _> = range(Z, c).map(|i| i).collect();
         if_equal(a, b, |rw| {
@@ -572,8 +572,8 @@ mod fail_proof_escape {
     #[entype]
     pub fn f() {
         let leaked = {
-            let a = entype!(1);
-            let b = entype!(2);
+            let a = entype!({ 1 });
+            let b = entype!({ 2 });
             a.below(b)
         };
         let _ = leaked.map(|p| p.du());
@@ -589,10 +589,10 @@ mod fail_transit_without_shared_number {
 
     #[entype]
     pub fn f() {
-        let a = entype!(1);
-        let b = entype!(2);
-        let c = entype!(3);
-        let d = entype!(4);
+        let a = entype!({ 1 });
+        let b = entype!({ 2 });
+        let c = entype!({ 3 });
+        let d = entype!({ 4 });
         let ab = a.below(b).unwrap();
         let cd = c.below(d).unwrap();
         let _ = ab.transit(cd);
@@ -615,8 +615,8 @@ mod fail_le_proof_is_not_below {
 
     #[entype]
     pub fn f() {
-        let a = entype!(1);
-        let n = entype!(4);
+        let a = entype!({ 1 });
+        let n = entype!({ 4 });
         shows_below(a.at_most(n).unwrap(), n);
     }
 }
@@ -637,8 +637,8 @@ mod fail_lower_bound_not_shown {
 
     #[entype]
     pub fn f() {
-        let a = entype!(1);
-        let n = entype!(4);
+        let a = entype!({ 1 });
+        let n = entype!({ 4 });
         shows_from_one(a.below(n).unwrap(), n);
     }
 }
@@ -691,8 +691,8 @@ mod fail_index_by_lower_bound_only {
 
     #[entype]
     pub fn f() {
-        let i = entype!(1);
-        let n = entype!(3);
+        let i = entype!({ 1 });
+        let n = entype!({ 3 });
         let a: Array<_, _> = range(Z, n).collect();
         let p = i.at_least(U1::default()).unwrap();
         let _ = a[p];
@@ -713,8 +713,8 @@ mod fail_transit_through_usize {
 
     #[entype]
     pub fn f() {
-        let a = entype!(7);
-        let c = entype!(1);
+        let a = entype!({ 7 });
+        let c = entype!({ 1 });
         let ab = a.below(8usize).unwrap();
         let bc = 0usize.below(c).unwrap();
         let _ = ab.transit(bc);
@@ -748,8 +748,8 @@ mod fail_in_range_unordered_labels {
 
     #[entype]
     pub fn f() {
-        let a = entype!(1);
-        let n = entype!(4);
+        let a = entype!({ 1 });
+        let n = entype!({ 4 });
         shows_below(a, n);
     }
 }
@@ -803,8 +803,8 @@ mod fail_index_by_unordered_label {
 
     #[entype]
     pub fn f() {
-        let i = entype!(1);
-        let n = entype!(3);
+        let i = entype!({ 1 });
+        let n = entype!({ 3 });
         let a: Array<_, _> = range(Z, n).collect();
         let _ = a[i];
     }
@@ -826,8 +826,8 @@ mod fail_index_by_le_proof {
 
     #[entype]
     pub fn f() {
-        let i = entype!(1);
-        let n = entype!(3);
+        let i = entype!({ 1 });
+        let n = entype!({ 3 });
         let a: Array<_, _> = range(Z, n).collect();
         let p = i.at_most(n).unwrap();
         let _ = a[p];
@@ -850,8 +850,8 @@ mod fail_position_in_another_length {
 
     #[entype]
     pub fn f() {
-        let n = entype!(3);
-        let m = entype!(3);
+        let n = entype!({ 3 });
+        let m = entype!({ 3 });
         let a: Array<_, _> = range(Z, n).collect();
         let b: Array<_, _> = range(Z, m).collect();
         let at = a.fixed_iter().position(|&x| x == 1).unwrap();
@@ -876,8 +876,8 @@ mod fail_label_mismatch {
 
     #[entype]
     pub fn f() {
-        let r = entype!(3);
-        let c = entype!(3);
+        let r = entype!({ 3 });
+        let c = entype!({ 3 });
         let rows: Array<_, i32> = range(Z, r).map(|i| i as i32).collect();
         let cols: Array<_, i32> = range(Z, c).map(|i| i as i32).collect();
         pair(rows, cols);
@@ -899,8 +899,8 @@ mod fail_distinct_products_unify {
 
     #[entype]
     pub fn f() {
-        let r = entype!(2);
-        let c = entype!(3);
+        let r = entype!({ 2 });
+        let c = entype!({ 3 });
         same_type(r.nat_mul(r), r.nat_mul(c));
     }
 }
@@ -923,7 +923,7 @@ mod fail_label_deserialize_named {
 
     #[entype]
     pub fn f() {
-        let n = entype!(5);
+        let n = entype!({ 5 });
         let m = serde_json::from_str("5").unwrap();
         same_type(n, m);
     }
@@ -948,7 +948,7 @@ mod fail_label_deserialize_array {
 
     #[entype]
     pub fn f() {
-        let n = entype!(2);
+        let n = entype!({ 2 });
         let a: Array<_, i32> = range(Z, n).map(|i| i as i32).collect();
         let b = serde_json::from_str("[1, 2]").unwrap();
         same_type(a, b);
@@ -988,9 +988,9 @@ mod fail_coefficient_goes_negative {
 
     #[entype]
     pub fn f() -> usize {
-        let n = entype!(1);
+        let n = entype!({ 1 });
         {
-            let k = entype!(2); // a block inside: the context with the larger key
+            let k = entype!({ 2 }); // a block inside: the context with the larger key
             n.nat_mul(k).nat_sub(k).value()
         }
     }
@@ -1197,8 +1197,8 @@ mod fail_fixed_zip_exact_other_length {
 
     #[entype]
     pub fn f() {
-        let m = entype!(2);
-        let n = entype!(2);
+        let m = entype!({ 2 });
+        let n = entype!({ 2 });
         let a: Array<_, _> = range(Z, m).map(|i| i).collect();
         let b: Array<_, _> = range(Z, n).map(|i| i).collect();
         let _ = a.into_fixed_iter().zip_exact(b.into_fixed_iter());
@@ -1216,8 +1216,8 @@ mod fail_fixed_zip_undecided_length {
 
     #[entype]
     pub fn f() {
-        let m = entype!(2);
-        let n = entype!(3);
+        let m = entype!({ 2 });
+        let n = entype!({ 3 });
         let a: Array<_, _> = range(Z, m).map(|i| i).collect();
         let b: Array<_, _> = range(Z, n).map(|i| i).collect();
         let _ = a.into_fixed_iter().zip(b.into_fixed_iter());
@@ -1244,8 +1244,8 @@ mod fail_range_unordered_labels {
 
     #[entype]
     pub fn f() {
-        let n = entype!(2);
-        let m = entype!(5);
+        let n = entype!({ 2 });
+        let m = entype!({ 5 });
         let _ = range(n, m);
     }
 }
@@ -1295,7 +1295,7 @@ mod fail_flatten_labeled_inner_count {
 
     #[entype]
     pub fn f() {
-        let n = entype!(3);
+        let n = entype!({ 3 });
         let rows: Array<_, Array<_, _>> = range(Z, <U2>::default())
             .map(|_| range(Z, n).map(|c| c).collect())
             .collect();
@@ -1334,7 +1334,7 @@ mod fail_entype_in_expression {
 
     #[entype]
     pub fn f(v: usize) -> usize {
-        let n = entype!(1);
+        let n = entype!({ 1 });
         n.value() + entype!(v).value()
     }
 }
@@ -1356,7 +1356,7 @@ mod fail_entype_in_a_method_of_a_value {
 
     #[entype]
     pub fn f(v: usize) -> usize {
-        let n = entype!(1);
+        let n = entype!({ 1 });
         n.nat_add(n).nat_add(entype!(v)).value()
     }
 }
@@ -1523,7 +1523,7 @@ mod fail_entype_label_of_a_tuple_escapes_its_block {
     pub fn f() -> usize {
         let kept;
         {
-            let (x, a) = (1usize, entype!(2));
+            let (x, a) = (1usize, entype!({ 2 }));
             kept = a;
             let _ = x;
         }
@@ -1555,7 +1555,7 @@ mod fail_entype_label_of_a_struct_field_escapes_its_block {
         {
             let Pair { a, b } = Pair {
                 b: 1usize,
-                a: entype!(2),
+                a: entype!({ 2 }),
             };
             kept = a;
             let _ = b;
@@ -1580,7 +1580,7 @@ mod fail_entype_label_in_a_named_value_escapes_its_block {
     pub fn f() -> usize {
         let kept;
         {
-            let p = (1usize, entype!(2));
+            let p = (1usize, entype!({ 2 }));
             kept = p.1;
         }
         kept.value()
@@ -1605,7 +1605,7 @@ mod fail_entype_label_of_an_assignment_escapes_its_block {
     pub fn f() -> usize {
         let kept;
         {
-            kept = Some(entype!(2));
+            kept = Some(entype!({ 2 }));
         }
         kept.map_or(0, |n| n.value())
     }
@@ -1629,7 +1629,9 @@ mod fail_entype_label_of_a_let_else_escapes_its_block {
     pub fn f() -> usize {
         let kept;
         {
-            let Some(n) = Some(entype!(2)) else { return 0 };
+            let Some(n) = Some(entype!({ 2 })) else {
+                return 0;
+            };
             kept = n;
         }
         kept.value()
@@ -1652,7 +1654,7 @@ mod fail_entype_label_of_an_expression_statement_escapes_its_block {
     pub fn f() -> usize {
         let mut slot = None;
         {
-            slot.replace(entype!(2));
+            slot.replace(entype!({ 2 }));
         }
         slot.unwrap().value()
     }
@@ -1672,7 +1674,7 @@ mod fail_entype_label_of_a_last_expression_escapes_its_block {
 
     #[entype]
     pub fn f() -> usize {
-        let kept = { Some(entype!(2)) };
+        let kept = { Some(entype!({ 2 })) };
         kept.unwrap().value()
     }
 }
@@ -1790,7 +1792,7 @@ mod fail_entype_in_macro_arguments_not_expanded_or_twice {
 #[subcrate(
     ::entype,
     should_error = "cannot see what a `macro_rules!` body expands to",
-    should_spanned = "entype!(1)",
+    should_spanned = "entype!({ 1 })",
     error_count = 1
 )]
 mod fail_entype_in_macro_rules {
@@ -1800,7 +1802,7 @@ mod fail_entype_in_macro_rules {
     pub fn f() {
         macro_rules! label {
             () => {
-                let _n = entype!(1);
+                let _n = entype!({ 1 });
             };
         }
         label!();
@@ -1866,16 +1868,14 @@ mod fail_entype_with_no_value {
 }
 
 /// rustc's errors about a `entype!` call's value point at the call, not at the
-/// attribute: a value that is no `usize`, in the body and as the first label
-/// of a block, where `entype` is what expects the `usize`, and an iterator form
+/// attribute: a value that is neither a `usize` nor an iterator of exact
+/// size, in the body and as the first label of a block, and an iterator form
 /// whose value is no iterator (one error on nightly, two on rustc 1.88, all
 /// at the call).
 #[subcrate(
     ::entype,
-    should_error = "E0308",
     should_error = "E0277",
-    should_spanned = "w",
-    should_spanned = "x",
+    should_error = "`entype!` takes a `usize` or an iterator of exact size, not `u32`",
     should_spanned = "entype",
     should_not_spanned = "#[entype]"
 )]
@@ -1978,7 +1978,7 @@ mod fail_entype_label_escapes_its_block {
     pub fn f() -> usize {
         let kept;
         {
-            let n = entype!(1);
+            let n = entype!({ 1 });
             kept = n;
         }
         kept.value()
@@ -2027,11 +2027,11 @@ mod fail_entype_sibling_blocks {
     pub fn f() -> usize {
         let mut first = None;
         {
-            let a = entype!(1);
+            let a = entype!({ 1 });
             first = Some(a);
         }
         {
-            let b = entype!(2);
+            let b = entype!({ 2 });
             first.unwrap().nat_add(b).value()
         }
     }
@@ -2169,9 +2169,9 @@ mod fail_entype_block_and_the_one_around_it {
 
     #[entype]
     pub fn f() {
-        let n = entype!(1);
+        let n = entype!({ 1 });
         {
-            let k = entype!(2);
+            let k = entype!({ 2 });
             same(n, k);
         }
     }
@@ -2806,7 +2806,7 @@ mod fail_entype_expression_names_a_variable {
 
     #[entype(N + k)]
     pub fn f<N>(_: N) -> usize {
-        let k = entype!(1);
+        let k = entype!({ 1 });
         0
     }
 }
@@ -3295,8 +3295,8 @@ mod fail_from_diag_of_unrelated_labels {
 
     #[entype]
     pub fn f() {
-        let r = entype!(2);
-        let c = entype!(3);
+        let r = entype!({ 2 });
+        let c = entype!({ 3 });
         let _ = Matrix::from_diag(r, c, range(Z, r));
     }
 }
@@ -3495,5 +3495,38 @@ mod fail_storage_cannot_be_made_outside {
 
     pub fn f() {
         let _ = storage::<U3>();
+    }
+}
+
+/// `entype!(v)` takes a `usize` or an iterator of exact size: a `u32` is
+/// neither.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "`entype!` takes a `usize` or an iterator of exact size, not `u32`"
+)]
+mod fail_entype_of_a_u32 {
+    use entype::entype;
+
+    #[entype]
+    pub fn f(x: u32) {
+        let _n = entype!(x);
+    }
+}
+
+/// An iterator with `filter` has no exact size, so `entype!` does not take
+/// it.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "`entype!` takes a `usize` or an iterator of exact size, not `Filter<",
+    should_error = "can be collected into a `Vec` first"
+)]
+mod fail_entype_of_an_iterator_without_an_exact_size {
+    use entype::entype;
+
+    #[entype]
+    pub fn f(v: Vec<u8>) {
+        let _n = entype!(v.into_iter().filter(|b| *b > 0));
     }
 }

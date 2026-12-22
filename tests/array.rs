@@ -14,8 +14,8 @@ fn same_type<T>(_: T, _: T) {}
 #[test]
 #[entype]
 fn zipping_proved_equal_lengths_needs_no_check() {
-    let r = entype!(2);
-    let c = entype!(3);
+    let r = entype!({ 2 });
+    let c = entype!({ 3 });
 
     // `r + c` and `c + r` normalise to one type, so `zip_exact` takes them.
     let a: Array<_, i32> = range(Z, r.nat_add(c)).map(|i| i as i32).collect();
@@ -31,8 +31,8 @@ fn zipping_proved_equal_lengths_needs_no_check() {
 #[test]
 #[entype]
 fn chaining_adds_the_lengths_in_the_type() {
-    let r = entype!(2);
-    let c = entype!(3);
+    let r = entype!({ 2 });
+    let c = entype!({ 3 });
     let a: Array<_, i32> = range(Z, r).map(|i| i as i32).collect();
     let b: Array<_, i32> = range(Z, c).map(|i| (i as i32) + 100).collect();
     let joined = a.append(b);
@@ -64,7 +64,7 @@ fn a_mutable_borrow_iterates_and_mutates() {
 
     // Runtime length: a slice iterator.
     {
-        let n = entype!(4);
+        let n = entype!({ 4 });
         let mut d: Array<_, i32> = range(Z, n).map(|i| i as i32).collect();
         for cell in &mut d {
             *cell += 100;
@@ -91,7 +91,7 @@ fn a_mutable_borrow_iterates_and_mutates() {
 #[test]
 #[entype]
 fn plain_indices_go_through_the_slice_on_purpose() {
-    let rows = entype!(5);
+    let rows = entype!({ 5 });
     let mut v: Array<_, i32> = range(Z, rows).map(|i| (i as i32) * 10).collect();
 
     // `v[..]` is the slice: a `usize` or a range indexes it, checked as for a
@@ -184,8 +184,8 @@ fn a_static_array_derefs_to_its_elements() {
 #[test]
 #[entype]
 fn a_run_time_array_derefs_to_its_elements() {
-    let n = entype!(5);
-    let m = entype!(3);
+    let n = entype!({ 5 });
+    let m = entype!({ 3 });
     let mut a = range(Z, n).map(|i| i as u32).collect();
     slice_is_the_storage(&mut a);
     // A `Poly` length too.
@@ -235,8 +235,8 @@ fn a_boxed_array_matches_a_collected_one() {
 
     // A run-time length: a label, and the `Poly` a sum gives.
     {
-        let n = entype!(5);
-        let m = entype!(3);
+        let n = entype!({ 5 });
+        let m = entype!({ 3 });
         let one: Box<Array<_, usize>> = range(Z, n).map(|i| i * 2).collect();
         assert_eq!(**one, [0, 2, 4, 6, 8]);
         let sum: Box<Array<_, usize>> = range(Z, n.nat_add(m)).map(|i| i).collect();
@@ -305,8 +305,8 @@ fn an_array_keeps_its_length_once() {
     assert_eq!(size_of::<Array<U3, u8>>(), 3);
 
     {
-        let n = entype!(5);
-        let m = entype!(3);
+        let n = entype!({ 5 });
+        let m = entype!({ 3 });
         let a: Array<_, usize> = range(Z, n).map(|i| i).collect();
         // A run-time array is only its boxed slice: `dim` reads the number
         // back off the slice's length.
@@ -386,8 +386,8 @@ fn views_borrow_the_elements_with_the_length_in_their_type() {
     );
 
     // A labeled length splits too, as `Array::into_split_at` does.
-    let m = entype!(2);
-    let n = entype!(3);
+    let m = entype!({ 2 });
+    let n = entype!({ 3 });
     let mut b: Array<_, i32> = range(Z, m + n).map(|i| i as i32).collect();
     fn size_of_ref<V: ?Sized>(_: &V) -> usize {
         core::mem::size_of::<&V>()
@@ -449,8 +449,8 @@ fn a_view_reference_is_thin_for_a_static_length_and_fat_for_a_labeled_one() {
     assert!(generic(&a));
 
     // Labeled lengths, alone or in arithmetic. The pointer holds the length.
-    let n = entype!(3);
-    let m = entype!(2);
+    let n = entype!({ 3 });
+    let m = entype!({ 2 });
     let b: Array<_, u64> = range(Z, n).map(|i| i as u64).collect();
     let c: Array<_, u64> = range(Z, n + m).map(|i| i as u64).collect();
     let d: Array<_, u64> = range(Z, n * m).map(|i| i as u64).collect();
@@ -496,7 +496,7 @@ fn a_view_iterates_from_both_ends() {
     assert_eq!((it.next(), it.next_back(), it.len()), (None, None, 0));
 
     // A run-time length, through `&mut` and back.
-    let n = entype!(4);
+    let n = entype!({ 4 });
     let mut b: Array<_, u32> = range(Z, n).map(|i| i as u32).collect();
     for x in &mut b {
         *x *= 10;
@@ -542,7 +542,7 @@ fn into_iter_drops_each_element_once() {
     drop(it);
     assert_eq!(dropped.get(), 5);
 
-    let n = entype!(4);
+    let n = entype!({ 4 });
     let b: Array<_, Drops<'_>> = range(Z, n).map(|_| Drops(&dropped)).collect();
     let mut it = b.into_fixed_iter();
     // SAFETY: one call, for a count of four.
@@ -603,7 +603,7 @@ fn into_iter_frees_its_box_when_a_drop_panics() {
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     let dropped = core::cell::Cell::new(0);
-    let n = entype!(4);
+    let n = entype!({ 4 });
     let a: Array<_, PanicsOnDrop<'_>> = range(Z, n)
         .map(|i| PanicsOnDrop(&dropped, i == 2))
         .collect();
@@ -634,7 +634,7 @@ fn into_std_gives_a_rust_array_or_the_boxed_slice() {
     assert_eq!(dropped.get(), 3);
 
     // A labeled length: the boxed slice it holds, even when it is `N` long.
-    let n = entype!(3);
+    let n = entype!({ 3 });
     let b: Array<_, u32> = range(Z, n).map(|i| i as u32).collect();
     assert_eq!(b.into_std::<3>(), Err(Box::from([0, 1, 2])));
 }
@@ -648,7 +648,7 @@ fn as_std_borrows_a_rust_array_or_the_slice() {
     assert_eq!(a.get(U1..).as_std(), Ok(&[2, 3, 4]));
     assert_eq!(*a, [9, 2, 3, 4]);
 
-    let n = entype!(2);
+    let n = entype!({ 2 });
     let mut b: Array<_, u32> = range(Z, n).map(|i| i as u32).collect();
     assert_eq!(b.as_std::<2>(), Err(&[0, 1][..]));
     b.as_std_mut::<2>().expect_err("a labeled length")[1] = 7;
@@ -669,7 +669,7 @@ fn swap_takes_two_indices_proven_in_bounds() {
     assert_eq!(*a, [4, 1, 3, 2]);
 
     // A run-time length, with indices checked on purpose.
-    let n = entype!(3);
+    let n = entype!({ 3 });
     let mut b: Array<_, String> = range(Z, n).map(|i| i.to_string()).collect();
     let (i, j) = (0.below(n).expect("0 < 3"), 2.below(n).expect("2 < 3"));
     b.swap(i, j);

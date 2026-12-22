@@ -49,7 +49,8 @@ extern crate self as entype;
 /// Makes labels for run-time numbers in a function.
 ///
 /// Put `#[entype]` on the function. Then `let n = entype!(v);` in a block of
-/// its body makes a label from `v`, a `usize`. The label belongs to that block.
+/// its body makes a label from `v`, a `usize`, or from the length of `v`, an
+/// iterator of exact size. The label belongs to that block.
 /// These labels combine:
 ///
 /// - the labels of a block and the labels of the blocks around it.

@@ -16,7 +16,7 @@ fn same_type<T>(_: T, _: T) {}
 #[test]
 #[entype]
 fn zip_exact_pairs_items_of_one_count() {
-    let n = entype!(4);
+    let n = entype!({ 4 });
     let a: Array<_, _> = range(Z, n).map(|i| i).collect();
     let b: Array<_, _> = range(Z, n).map(|i| i * 10).collect();
     let zipped = a
@@ -36,7 +36,7 @@ fn zip_exact_pairs_items_of_one_count() {
 #[entype]
 fn zip_stops_at_the_shorter_and_its_count_is_the_minimum() {
     {
-        let n = entype!(2);
+        let n = entype!({ 2 });
         let short: Array<_, _> = range(Z, n).map(|i| i).collect();
         let long: Array<_, _> = range(Z, n.nat_add(U1::default())).map(|i| i * 10).collect();
         // `n <= n + 1` whatever `n` is, so the minimum is `n`.
@@ -93,8 +93,8 @@ fn chain_adds_the_counts() {
 
     // With run-time counts, the sum is a polynomial in the labels.
     {
-        let m = entype!(2);
-        let n = entype!(1);
+        let m = entype!({ 2 });
+        let n = entype!({ 1 });
         let a: Array<_, _> = range(Z, m).map(|i| i).collect();
         let b: Array<_, _> = range(Z, n).map(|i| 100 + i).collect();
         let chained = a.into_fixed_iter().chain(b.into_fixed_iter());
@@ -149,7 +149,7 @@ fn next_unchecked_yields_items_within_the_count() {
 #[entype]
 fn enumerate_pairs_each_item_with_its_index() {
     {
-        let n = entype!(3);
+        let n = entype!({ 3 });
         let a: Array<_, _> = range(Z, n).map(|i| i * 10).collect();
         for (i, x) in a.fixed_iter().copied().enumerate() {
             assert_eq!((**a)[i], x);
@@ -169,7 +169,7 @@ fn enumerate_pairs_each_item_with_its_index() {
 #[entype]
 fn indexed_gives_each_index_as_a_proof() {
     {
-        let n = entype!(3);
+        let n = entype!({ 3 });
         let a: Array<_, _> = range(Z, n).map(|i| i * 10).collect();
         let b: Array<_, _> = range(Z, n).map(|i| i + 1).collect();
         // Each index is a proof that it is below `n`: it indexes any array of
@@ -201,8 +201,8 @@ fn indexed_gives_each_index_as_a_proof() {
 #[entype]
 fn indices_in_gives_each_number_as_a_proof() {
     {
-        let n = entype!(2);
-        let m = entype!(3);
+        let n = entype!({ 2 });
+        let m = entype!({ 3 });
         let a: Array<_, _> = range(Z, n + m).map(|i| i * 10).collect();
         let r = indices_in(n, n + m);
         same_type(r.count(), m);
@@ -267,8 +267,8 @@ fn take_and_skip_split_the_count() {
     assert_eq!(tail_back.iter().copied().collect::<Vec<_>>(), [4, 3, 2]);
 
     {
-        let m = entype!(2);
-        let n = entype!(3);
+        let m = entype!({ 2 });
+        let n = entype!({ 3 });
         let a: Array<_, _> = range(Z, m.nat_add(n)).map(|i| i).collect();
         // `m <= m + n` whatever the values, so `take(m)` has count `m`, and
         // `skip(m)` leaves exactly `n`.
@@ -380,7 +380,7 @@ fn a_wrong_exact_size_panics_rather_than_build_a_short_array() {
 #[test]
 #[entype]
 fn collect_unzip_splits_pairs_into_two_arrays_of_the_count() {
-    let n = entype!(3);
+    let n = entype!({ 3 });
     let a: Array<_, _> = range(Z, n).map(|i| i).collect();
     let b: Array<_, _> = range(Z, n).map(|i| i * 10).collect();
     let (left, right): (Array<_, _>, Array<_, _>) = a
@@ -432,7 +432,7 @@ fn into_iterator_goes_through_into_fixed_iterator() {
     assert_eq!(seen, [1, 2]);
 
     {
-        let n = entype!(4);
+        let n = entype!({ 4 });
         let b: Array<_, _> = range(Z, n).map(|i| i as u32).collect();
         assert_eq!(total(b.fixed_iter().copied()), 6);
         assert_eq!(b.fixed_iter().copied().into_iter().len(), 4);
@@ -465,8 +465,8 @@ fn range_counts_end_minus_start() {
     assert_eq!(range(U4::default(), U4::default()).into_iter().count(), 0);
 
     {
-        let n = entype!(2);
-        let m = entype!(3);
+        let n = entype!({ 2 });
+        let m = entype!({ 3 });
         // From 0 to `n`: count `n`. From `n` to `n + m`: count `m`.
         same_type(range(U0::default(), n).count(), n);
         same_type(range(n, n.nat_add(m)).count(), m);
@@ -541,7 +541,7 @@ fn flatten_from_both_ends_meets_in_the_middle() {
 #[test]
 #[entype]
 fn flatten_a_run_time_number_of_rows() {
-    let n = entype!(3);
+    let n = entype!({ 3 });
     let rows: Array<_, Array<_, _>> = range(Z, n)
         .map(|r| range(Z, <U2>::default()).map(|c| r * 2 + c).collect())
         .collect();
@@ -572,8 +572,8 @@ fn collect_flatten_matches_flatten_then_collect() {
 #[test]
 #[entype]
 fn collect_flatten_takes_a_labeled_inner_count() {
-    let n = entype!(3);
-    let m = entype!(2);
+    let n = entype!({ 3 });
+    let m = entype!({ 2 });
 
     // Static outer, labeled inner: `2 * m`.
     let rows: Array<_, _> = range(Z, <U2>::default())
@@ -608,9 +608,9 @@ fn collect_flatten_takes_a_labeled_inner_count() {
 #[test]
 #[entype]
 fn collect_flatten_of_nothing_is_empty() {
-    let zero = entype!(0);
-    let m = entype!(4);
-    let none = entype!(0);
+    let zero = entype!({ 0 });
+    let m = entype!({ 4 });
+    let none = entype!({ 0 });
     // No outer items: the inner count is never read, and the length is 0.
     let rows: Array<_, Array<_, _>> = range(Z, zero)
         .map(|_| range(Z, m).map(|c| c).collect())
@@ -653,8 +653,8 @@ fn repeat_with_calls_once_per_item_in_order() {
     same_type(repeat_with(|| 0, U5::default()).count(), U5::default());
 
     {
-        let n = entype!(4);
-        let m = entype!(2);
+        let n = entype!({ 4 });
+        let m = entype!({ 2 });
         let mut next = 0;
         let a: Array<_, _> = repeat_with(
             || {
@@ -785,7 +785,7 @@ fn the_first_error_ends_the_collection() {
 #[test]
 #[entype]
 fn results_collect_into_any_collection_of_a_labeled_count() {
-    let n = entype!(4);
+    let n = entype!({ 4 });
     let ok: Result<Vec<usize>, String> = range(Z, n).map(Ok).collect();
     assert_eq!(ok, Ok(vec![0, 1, 2, 3]));
     let err: Result<Vec<usize>, String> = range(Z, n)
@@ -830,7 +830,7 @@ fn a_pair_gives_the_items_of_one_then_of_the_other() {
     assert_eq!(*joined, [1, 2, 3, 4, 5]);
 
     // An array and a labeled range: the count is the sum, by type.
-    let n = entype!(3);
+    let n = entype!({ 3 });
     let a: Array<U2, usize> = [10, 20].into();
     let both: Array<_, usize> = (a, range(Z, n)).into_fixed_iter().collect();
     same_type(both.dim(), U2 + n);

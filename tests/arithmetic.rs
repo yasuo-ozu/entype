@@ -307,8 +307,8 @@ fn nat_increment_computes_the_value_for_a_static_number() {
 #[test]
 #[entype::entype]
 fn nat_increment_of_a_dynamic_number_stays_dynamic() {
-    let n = entype!(4);
-    let zero = entype!(0);
+    let n = entype!({ 4 });
+    let zero = entype!({ 0 });
     let incremented = n.inc();
     same_type(incremented, n.nat_add(U1::default()));
     assert_eq!(incremented.value(), 5);
@@ -397,8 +397,8 @@ fn numbers_print_and_compare_with_usize() {
     {
         #[entype::entype]
         fn labeled() {
-            let rows = entype!(2);
-            let cols = entype!(3);
+            let rows = entype!({ 2 });
+            let cols = entype!({ 3 });
             check(rows, 2);
             check(rows.nat_add(cols), 5); // a `Poly`
             check(rows.nat_mul(cols).nat_add(U1::default()), 7);

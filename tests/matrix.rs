@@ -55,8 +55,8 @@ fn kronecker_multiplies_both_dimensions() {
 #[test]
 #[entype]
 fn a_dynamic_shape_is_carried_symbolically() {
-    let rows = entype!(2);
-    let cols = entype!(3);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
     let m = Matrix::from_fn_with(rows, cols, |r, c| (r * 3 + c) as i32);
     assert_eq!(*m.at(ix(1, rows), ix(2, cols)), 5);
     // The shape is the pair of named numbers, not a forgotten pair of numbers.
@@ -69,8 +69,8 @@ fn a_dynamic_shape_is_carried_symbolically() {
 fn a_kronecker_square_keeps_its_shape() {
     // The case the whole normal form exists for: `M (x) M` has dimensions
     // `R^2` by `C^2`, and `R^2` is a number that still says what it came from.
-    let rows = entype!(2);
-    let cols = entype!(2);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 2 });
     let m = Matrix::from_fn_with(rows, cols, |r, c| (r + c) as i32);
     let k = m.kron(&m);
     assert_eq!(k.rows().value(), 4);
@@ -83,8 +83,8 @@ fn a_kronecker_square_keeps_its_shape() {
 #[test]
 #[entype]
 fn equality_compares_the_cells() {
-    let rows = entype!(2);
-    let cols = entype!(3);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
     let wide = Matrix::from_fn_with(rows, cols, |_, _| 1);
     let same = Matrix::from_fn_with(rows, cols, |_, _| 1);
     assert_eq!(wide, same);
@@ -99,10 +99,10 @@ fn equality_compares_the_cells() {
 fn a_shared_dimension_of_two_labels_is_checked_on_purpose() {
     // The inner sizes have different labels, so `dot` does not compile until
     // a check at run time shows them equal. `if_equal` makes that check.
-    let rows = entype!(2);
-    let cols = entype!(3);
-    let four = entype!(4);
-    let three = entype!(3);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
+    let four = entype!({ 4 });
+    let three = entype!({ 3 });
     let left = Matrix::from_fn_with(rows, cols, |r, c| (r * 3 + c) as i32);
 
     // 3 and 4 differ, so there is no product.
@@ -122,8 +122,8 @@ fn a_shared_dimension_of_two_labels_is_checked_on_purpose() {
 fn a_named_shared_dimension_needs_no_check() {
     // With a name on the shared dimension the type fixes it, and the values
     // cannot disagree: one label holds one value.
-    let rows = entype!(2);
-    let inner = entype!(3);
+    let rows = entype!({ 2 });
+    let inner = entype!({ 3 });
     let left = Matrix::from_fn_with(rows, inner, |r, c| (r * 3 + c) as i32);
     let right = Matrix::from_fn_with(inner, rows, |r, c| (r * 2 + c) as i32);
     let p = left.dot(&right);
@@ -142,8 +142,8 @@ fn shape_takes_rows_times_cols_items_row_by_row() {
     assert_eq!((*m.at(U0, U2), *m.at(U1, U0)), (2, 3));
 
     // With labeled numbers, the count of `rows * cols` items is their product.
-    let rows = entype!(2);
-    let cols = entype!(3);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
     let cells: Array<_, i32> = range(Z, rows * cols).map(|k| k as i32 * 10).collect();
     let m = Matrix::shape(rows, cols, cells);
     assert_eq!(
@@ -192,7 +192,7 @@ fn from_diag_puts_the_smaller_count_of_items_on_the_diagonal() {
     assert_eq!(tall, Matrix::new([[5, 0], [0, 7], [0, 0]]));
 
     // A labeled `n` by `n + 1` takes `n` items: the types show `n` is smaller.
-    let n = entype!(3);
+    let n = entype!({ 3 });
     let m = Matrix::from_diag(n, n.nat_add(U1::default()), range(Z, n).map(|i| i + 1));
     assert_eq!((m.rows().value(), m.cols().value()), (3, 4));
     let (r, c) = (m.rows(), m.cols());
@@ -213,8 +213,8 @@ fn map_keeps_the_shape() {
     let s: Matrix<U2, U3, String> = m.map(|x| x.to_string());
     assert_eq!(s.at(U1, U2), "6");
 
-    let rows = entype!(2);
-    let cols = entype!(3);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
     let m = Matrix::from_fn_with(rows, cols, |r, c| r * 3 + c).map(|x| x * 10);
     same_type(m.rows(), rows);
     assert_eq!(*m.at(ix(1, rows), ix(2, cols)), 50);
@@ -260,8 +260,8 @@ fn reshape_keeps_the_cells_row_by_row() {
     );
 
     // With labeled numbers, `rows * cols` and `cols * rows` are one number.
-    let rows = entype!(2);
-    let cols = entype!(3);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
     let m = Matrix::from_fn_with(rows, cols, |r, c| r * 3 + c);
     let t = m.reshape(cols, rows);
     same_type(t.rows(), cols);
@@ -288,8 +288,8 @@ fn at_mut_and_index_mut_write_one_cell() {
     assert_eq!(m, Matrix::new([[1, 20, 3], [4, 5, 66]]));
 
     // With a labeled size, `indices` gives proofs for every cell.
-    let rows = entype!(2);
-    let cols = entype!(3);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
     let mut m = Matrix::from_fn_with(rows, cols, |_, _| 0);
     for r in indices(rows) {
         for c in indices(cols) {
@@ -314,7 +314,7 @@ fn boxed_constructors_build_what_the_plain_ones_do() {
     assert_eq!(*g, Matrix::new([[5, 0, 0], [0, 7, 0]]));
 
     // A labeled shape, boxed.
-    let n = entype!(3);
+    let n = entype!({ 3 });
     let l = Matrix::from_diag_boxed(n, n, range(Z, n).map(|i| i + 1));
     assert_eq!((l[(ix(2, n), ix(2, n))], l[(ix(2, n), ix(1, n))]), (3, 0));
 
@@ -334,7 +334,7 @@ fn collect_builds_boxes_in_place() {
     let a: Box<Array<U6, usize>> = range(Z, U6).collect();
     assert_eq!(**a, [0, 1, 2, 3, 4, 5]);
 
-    let n = entype!(4);
+    let n = entype!({ 4 });
     let b: Box<Array<_, usize>> = range(Z, n).map(|i| i * 10).collect();
     same_type(b.dim(), n);
     assert_eq!(**b, [0, 10, 20, 30]);

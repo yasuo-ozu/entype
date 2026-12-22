@@ -52,7 +52,7 @@
 //!
 //! #[entype]
 //! fn zip_and_chain() {
-//!     let n = entype!(3);
+//!     let n = entype!({ 3 });
 //!     let a: Array<_, _> = range(Z, n).map(|i| i).collect();
 //!     let b: Array<_, _> = range(Z, n).map(|i| i * 10).collect();
 //!
@@ -328,7 +328,7 @@ pub unsafe trait FixedIterator {
     ///
     /// #[entype]
     /// fn dot() -> usize {
-    ///     let n = entype!(3);
+    ///     let n = entype!({ 3 });
     ///     let a: Array<_, usize> = range(Z, n).map(|i| i + 1).collect();
     ///     let b: Array<_, usize> = range(Z, n).map(|i| i * 10).collect();
     ///     // Each index is below `n`, the length of `b`, so `b[i]` needs no check.
@@ -392,7 +392,7 @@ pub unsafe trait FixedIterator {
     ///
     /// #[entype]
     /// fn take_from_a_sum() {
-    ///     let n = entype!(2);
+    ///     let n = entype!({ 2 });
     ///     let a: Array<_, _> = range(Z, n + U3).map(|i| i).collect();
     ///     // `n <= n + 3`, so the first `n` items have count `n`.
     ///     let head: Array<_, _> = a.fixed_iter().take(n).copied().collect();
@@ -417,8 +417,8 @@ pub unsafe trait FixedIterator {
     ///
     /// #[entype]
     /// fn take_a_checked_prefix() {
-    ///     let i = entype!(2);
-    ///     let n = entype!(5);
+    ///     let i = entype!({ 2 });
+    ///     let n = entype!({ 5 });
     ///     let a: Array<_, _> = range(Z, n).map(|x| x * 10).collect();
     ///     if let Some(p) = i.at_most(n) {
     ///         let head: Array<_, _> = a.fixed_iter().take(p).copied().collect(); // count `i`
@@ -467,8 +467,8 @@ pub unsafe trait FixedIterator {
     ///
     /// #[entype]
     /// fn skip_a_sum() {
-    ///     let m = entype!(2);
-    ///     let n = entype!(3);
+    ///     let m = entype!({ 2 });
+    ///     let n = entype!({ 3 });
     ///     let a: Array<_, _> = range(Z, m + n).map(|x| x * 10).collect();
     ///     // `m <= m + n`, so `skip(m)` leaves `n` items: an array of length `n`.
     ///     let tail: Array<_, _> = a.fixed_iter().skip(m).copied().collect();
@@ -512,7 +512,7 @@ pub unsafe trait FixedIterator {
     ///
     /// #[entype]
     /// fn find_a_key() {
-    ///     let n = entype!(5);
+    ///     let n = entype!({ 5 });
     ///     let keys: Array<_, _> = range(Z, n).map(|i| i * 10).collect();
     ///     let names: Array<_, _> = range(Z, n).map(|i| ["a", "b", "c", "d", "e"][i]).collect();
     ///     let at = keys.fixed_iter().position(|&k| k == 30).unwrap();
@@ -631,8 +631,8 @@ pub unsafe trait FixedIterator {
     ///
     /// #[entype]
     /// fn flatten_rows() {
-    ///     let n = entype!(2);
-    ///     let m = entype!(3);
+    ///     let n = entype!({ 2 });
+    ///     let m = entype!({ 3 });
     ///     // `n` rows of `m`, both known only at run time.
     ///     let rows: Array<_, Array<_, usize>> =
     ///         range(Z, n).map(|r| range(Z, m).map(|c| r * 10 + c).collect()).collect();
@@ -2083,8 +2083,8 @@ unsafe impl<T> DoubleEndedFixedIterator for Empty<T> {
 ///
 /// #[entype]
 /// fn count_from_n() {
-///     let n = entype!(2);
-///     let m = entype!(3);
+///     let n = entype!({ 2 });
+///     let m = entype!({ 3 });
 ///     // From `n` to `n + m`: `m` items, so it zips with an array of length `m`.
 ///     let a: Array<_, _> = range(Z, m).map(|i| i * 10).collect();
 ///     let pairs: Array<_, _> = range(n, n + m).zip_exact(a.into_fixed_iter()).collect();
@@ -2225,8 +2225,8 @@ unsafe impl<N: Nat> DoubleEndedFixedIterator for Range<N> {
 ///
 /// #[entype]
 /// fn tail_sum() -> usize {
-///     let n = entype!(2);
-///     let m = entype!(3);
+///     let n = entype!({ 2 });
+///     let m = entype!({ 3 });
 ///     let a: Array<_, usize> = range(Z, n + m).map(|i| i * 10).collect();
 ///     // Each `i` proves `n <= i < n + m`, so `a[i]` needs no check.
 ///     indices_in(n, n + m).map(|i| a[i]).into_iter().sum()
@@ -2322,7 +2322,7 @@ unsafe impl<P: Nat, B: Nat, N: Nat> DoubleEndedFixedIterator for IndicesIn<P, B,
 ///
 /// #[entype]
 /// fn add_by_indices() {
-///     let n = entype!(4);
+///     let n = entype!({ 4 });
 ///     let a: Array<_, u32> = range(Z, n).map(|i| i as u32).collect();
 ///     let b: Array<_, u32> = range(Z, n).map(|i| 10 * i as u32).collect();
 ///     let mut out: Array<_, u32> = range(Z, n).map(|_| 0).collect();

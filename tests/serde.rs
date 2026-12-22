@@ -37,7 +37,7 @@ fn markers_round_trip() {
 #[test]
 #[entype]
 fn dyn_and_dyn_store_serialize() {
-    let n = entype!(4);
+    let n = entype!({ 4 });
     assert_eq!(serde_json::to_string(&n).expect("serializes"), "4");
 
     // A labeled number's storage is a `Box<[T]>` of its length.
@@ -60,7 +60,7 @@ fn vect_static_round_trips() {
 #[test]
 #[entype]
 fn vect_dyn_serializes_as_a_sequence() {
-    let n = entype!(5);
+    let n = entype!({ 5 });
     let v: Array<_, _> = range(Z, n).map(|i| (i as i32) * 10).collect();
     let json = serde_json::to_string(&v).expect("serializes");
     assert_eq!(json, "[0,10,20,30,40]");

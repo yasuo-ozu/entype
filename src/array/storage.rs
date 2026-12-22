@@ -28,9 +28,9 @@ use core::mem::MaybeUninit;
 /// [`zip_mut`](Self::zip_mut) and [`fold_zip`](Self::fold_zip) over repeated
 /// calls to `get`. They follow the tree.
 ///
-/// Generic code cannot see that `Repr<D, T>` is `Clone` when `T` is. So
-/// [`clone_cells`](Self::clone_cells), [`eq_cells`](Self::eq_cells) and
-/// [`hash_cells`](Self::hash_cells) do those jobs.
+/// Generic code cannot see that the storage of an array is `Clone` when `T`
+/// is. So [`clone_cells`](Self::clone_cells), [`eq_cells`](Self::eq_cells)
+/// and [`hash_cells`](Self::hash_cells) do those jobs.
 ///
 /// [`Array`]: crate::array::Array
 pub trait Cells<T>: Sized {
@@ -141,10 +141,11 @@ pub trait Cells<T>: Sized {
 ///
 /// # Layout
 ///
-/// For a [`Static`](trait@crate::nat::Static) `N`, `Repr<N, T>` has the
-/// same size, alignment and element order as `[T; N]`. Your `unsafe` code may
-/// rely on this. It is a guarantee within Rust only. Do not rely on it across
-/// a C FFI boundary.
+/// For a [`Static`](trait@crate::nat::Static) `N`, the storage that `N` picks
+/// for `T`, a tree of [`Halves`], [`Snoc`] and [`Empty`], has the same size,
+/// alignment and element order as `[T; N]`. Your `unsafe` code may rely on
+/// this. It is a guarantee within Rust only. Do not rely on it across a C FFI
+/// boundary.
 pub trait StaticCells<T>: Cells<T> {
     /// The length, known at compile time.
     const LEN: usize;
@@ -824,7 +825,7 @@ digit_lengths! {
 }
 
 /// The storage that the number `D` picks for elements of `T`.
-pub type Repr<D, T> = <D as crate::sealed::Backing>::Repr<T>;
+pub(crate) type Repr<D, T> = <D as crate::sealed::Backing>::Repr<T>;
 
 #[cfg(all(test, feature = "alloc"))]
 mod layout {
@@ -889,5 +890,63 @@ mod layout {
             offset_of!(P, last),
             size_of::<Snoc<Empty<Padded>, Padded>>()
         );
+    }
+
+    #[test]
+    fn storage_length_matches_the_number() {
+        use crate::algebra::{Prod, Sum, U2, U3, U4, U5, U15, U17, U31, U33};
+        assert_eq!(<Repr<U0, bool> as StaticCells<bool>>::LEN, 0);
+        assert_eq!(<Repr<U1, bool> as StaticCells<bool>>::LEN, 1);
+        assert_eq!(<Repr<U2, bool> as StaticCells<bool>>::LEN, 2);
+        assert_eq!(<Repr<U3, bool> as StaticCells<bool>>::LEN, 3);
+        assert_eq!(<Repr<U4, bool> as StaticCells<bool>>::LEN, 4);
+        assert_eq!(<Repr<U5, bool> as StaticCells<bool>>::LEN, 5);
+        assert_eq!(<Repr<U7, bool> as StaticCells<bool>>::LEN, 7);
+        assert_eq!(<Repr<U8, bool> as StaticCells<bool>>::LEN, 8);
+        assert_eq!(<Repr<U9, bool> as StaticCells<bool>>::LEN, 9);
+        assert_eq!(<Repr<U15, bool> as StaticCells<bool>>::LEN, 15);
+        assert_eq!(<Repr<U16, bool> as StaticCells<bool>>::LEN, 16);
+        assert_eq!(<Repr<U17, bool> as StaticCells<bool>>::LEN, 17);
+        assert_eq!(<Repr<U31, bool> as StaticCells<bool>>::LEN, 31);
+        assert_eq!(<Repr<U33, bool> as StaticCells<bool>>::LEN, 33);
+        assert_eq!(<Repr<U64, bool> as StaticCells<bool>>::LEN, 64);
+        // And through the arithmetic, which is where a wrong `Repr` would
+        // silently truncate a tensor product.
+        assert_eq!(<Repr<Sum<U9, U7>, bool> as StaticCells<bool>>::LEN, 16);
+        assert_eq!(<Repr<Prod<U5, U5>, bool> as StaticCells<bool>>::LEN, 25);
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod serde_round_trip {
+    //! The storage serializes, and deserializes back to the same.
+
+    use super::*;
+    use crate::algebra::{U1, U2, U5, Z};
+    use core::fmt::Debug;
+
+    fn round_trip<T: PartialEq + Debug + serde::Serialize + for<'de> serde::Deserialize<'de>>(
+        value: &T,
+    ) {
+        let json = serde_json::to_string(value).expect("serializes");
+        let back: T = serde_json::from_str(&json).expect("deserializes");
+        assert_eq!(value, &back, "round trip through {json:?}");
+    }
+
+    #[test]
+    fn static_storage_round_trips() {
+        // Built through `StaticCells`: the trait that numbers build their
+        // storage with is the crate's own.
+        let zero: Repr<Z, i32> = StaticCells::from_fn_offset(0, &mut |i| i as i32);
+        round_trip(&zero);
+
+        let one: Repr<U1, i32> = StaticCells::from_fn_offset(0, &mut |i| i as i32);
+        round_trip(&one);
+
+        let two: Repr<U2, i32> = StaticCells::from_fn_offset(0, &mut |i| (i as i32) * 10);
+        round_trip(&two);
+
+        let five: Repr<U5, i32> = StaticCells::from_fn_offset(0, &mut |i| (i as i32) * 10);
+        round_trip(&five);
     }
 }

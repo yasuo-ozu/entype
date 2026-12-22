@@ -66,7 +66,8 @@ use core::hash::Hasher;
 use core::mem::MaybeUninit;
 #[cfg(not(feature = "alloc"))]
 pub use storage::Unallocated;
-pub use storage::{Cells, Empty, Halves, Repr, Snoc, StaticCells};
+pub(crate) use storage::Repr;
+pub use storage::{Cells, Empty, Halves, Snoc, StaticCells};
 pub use view::{ArrayIndex, Iter, IterMut, Span, View, span};
 
 /// A sequence of exactly `D` elements of `T`.

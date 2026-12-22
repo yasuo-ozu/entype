@@ -32,24 +32,6 @@ fn markers_round_trip() {
 // -- Data-carrying storage: `Halves`/`Snoc`/`Empty` recursively,
 // -- `Vec`, a labeled number.
 
-#[cfg(feature = "alloc")]
-#[test]
-fn static_storage_round_trips() {
-    // Built through `StaticCells`: the trait that numbers build their storage
-    // with is the crate's own.
-    let zero: Repr<Z, i32> = StaticCells::from_fn_offset(0, &mut |i| i as i32);
-    round_trip(&zero);
-
-    let one: Repr<U1, i32> = StaticCells::from_fn_offset(0, &mut |i| i as i32);
-    round_trip(&one);
-
-    let two: Repr<U2, i32> = StaticCells::from_fn_offset(0, &mut |i| (i as i32) * 10);
-    round_trip(&two);
-
-    let five: Repr<U5, i32> = StaticCells::from_fn_offset(0, &mut |i| (i as i32) * 10);
-    round_trip(&five);
-}
-
 /// A labeled number serializes as its value. It does not deserialize: the UI
 /// cases check that.
 #[cfg(feature = "alloc")]

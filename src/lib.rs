@@ -125,44 +125,20 @@ mod sealed {
     ///   `alloc`, its storage cannot be built.
     ///
     /// The impls are in `array` (static numbers) and `poly` (labeled numbers).
-    /// Whether a number is static or labeled: what a `View` of that length
-    /// holds, its [`Elements`].
-    #[doc(hidden)]
-    pub trait Kind {
-        /// The elements of a `View` of length `D`, in place.
-        type Elements<D: Backing, T>: ?Sized;
-    }
-
-    /// The kind of a static number. A `View` holds the inline storage: it is
-    /// sized and laid out as `[T; N]`, and a reference to it is one pointer.
-    #[doc(hidden)]
-    pub enum StaticKind {}
-
-    impl Kind for StaticKind {
-        type Elements<D: Backing, T> = D::Repr<T>;
-    }
-
-    /// The kind of a labeled number. A `View` holds `[T]`: it is unsized, and
-    /// a reference to it holds the length, the value of the number.
-    #[doc(hidden)]
-    pub enum LabeledKind {}
-
-    impl Kind for LabeledKind {
-        type Elements<D: Backing, T> = [T];
-    }
-
     /// The elements of a `View` of length `D`, in place.
-    pub type Elements<D, T> = <<D as Backing>::Kind as Kind>::Elements<D, T>;
+    pub type Elements<D, T> = <D as Backing>::Elements<T>;
 
     #[doc(hidden)]
     pub trait Backing: Sized {
         /// The storage type. It holds exactly this many `T`.
         type Repr<T>: crate::array::Cells<T>;
 
-        /// Whether the number is static or labeled. It picks the
-        /// [`Elements`] of a `View` of this length. `Static` fixes it to
-        /// [`StaticKind`], so a generic static `View` is known to be sized.
-        type Kind: Kind;
+        /// The elements of a `View` of this length, in place. For a static
+        /// number it is the inline storage, so a `View` is sized, laid out as
+        /// `[T; N]`, and a reference to it is one pointer. For a labeled
+        /// number it is `[T]`, so a `View` is unsized, and a reference to it
+        /// holds the length.
+        type Elements<T>: ?Sized;
 
         /// Borrows the elements of `storage`, as the [`Elements`] of a `View`.
         fn repr_as_elements<T>(storage: &Self::Repr<T>) -> &Elements<Self, T>;

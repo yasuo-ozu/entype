@@ -590,7 +590,7 @@ fn assert_same_len<T>(a: &[T], b: &[T]) {
 
 impl crate::sealed::Backing for Z {
     type Repr<T> = Empty<T>;
-    type Kind = crate::sealed::StaticKind;
+    type Elements<T> = Empty<T>;
 
     fn repr_from_fn<T>(self, _: impl FnMut(usize) -> T) -> Empty<T> {
         Empty([])
@@ -707,7 +707,7 @@ macro_rules! digit_lengths {
         // trait, and rustc would then not see `Self::Repr` through the impl.
         impl<N: Static> crate::sealed::Backing for $digit<N> {
             type Repr<T> = snocs!(Halves<Halves<Halves<N::Repr<T>>>>; $($extra)*);
-            type Kind = crate::sealed::StaticKind;
+            type Elements<T> = Self::Repr<T>;
 
             #[inline(always)]
             fn repr_as_elements<T>(storage: &Self::Repr<T>) -> &crate::sealed::Elements<Self, T> {

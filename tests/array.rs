@@ -7,6 +7,8 @@ use entype::entype;
 use entype::iter::{FixedIterator, IntoFixedIterator, empty, range};
 use entype::nat::*;
 
+use core::mem::size_of;
+
 fn same_type<T>(_: T, _: T) {}
 
 #[test]
@@ -404,6 +406,69 @@ fn views_borrow_the_elements_with_the_length_in_their_type() {
     }
     assert_eq!(*b, [0, -1, -2, -3, -4]);
     assert_eq!(format!("{:?}", &b[..]), "[0, -1, -2, -3, -4]");
+}
+
+/// Whether a reference to `V` is a plain pointer, one word.
+fn is_thin<V: ?Sized>(_: &V) -> bool {
+    size_of::<&V>() == size_of::<*const ()>()
+}
+
+/// Whether a reference to `V` is a fat pointer: a pointer and a length, as
+/// `&[T]` is.
+fn is_fat<V: ?Sized>(_: &V) -> bool {
+    size_of::<&V>() == size_of::<*const [()]>()
+}
+
+/// A reference to a view of a static length is a plain pointer: the length is
+/// in the type. One to a view of a labeled length is a fat pointer, whose
+/// length is the value of the label.
+#[test]
+#[entype]
+fn a_view_reference_is_thin_for_a_static_length_and_fat_for_a_labeled_one() {
+    // Static lengths, also made by arithmetic, and through `Deref` and `get`.
+    let mut a: Array<U8, u64> = range(Z, U8).map(|i| i as u64).collect();
+    let view: &View<U8, u64> = &a;
+    assert!(is_thin(view));
+    assert_eq!(
+        view as *const View<U8, u64> as *const u64,
+        a.as_slice().as_ptr()
+    );
+    assert!(is_thin(a.get(U2..)));
+    assert!(is_thin(a.get_mut(..U3)));
+    let none: Array<U0, ()> = [].into();
+    assert!(is_thin(&*none));
+    type Thousand = Array<Static!(1000), u8>;
+    let big: Box<Thousand> = range(Z, <Static!(1000)>::default()).map(|_| 0).collect();
+    assert!(is_thin(&**big));
+    let sum: Array<Sum<U3, U4>, [u8; 3]> = range(Z, U7).map(|_| [0; 3]).collect();
+    assert!(is_thin(&*sum));
+    // In code generic over a static length too.
+    fn generic<D: Static>(view: &View<D, u64>) -> bool {
+        is_thin(view)
+    }
+    assert!(generic(&a));
+
+    // Labeled lengths, alone or in arithmetic. The pointer holds the length.
+    let n = entype!(3);
+    let m = entype!(2);
+    let b: Array<_, u64> = range(Z, n).map(|i| i as u64).collect();
+    let c: Array<_, u64> = range(Z, n + m).map(|i| i as u64).collect();
+    let d: Array<_, u64> = range(Z, n * m).map(|i| i as u64).collect();
+    let e: Array<_, u64> = range(Z, n + U1).map(|i| i as u64).collect();
+    macro_rules! fat_with_length {
+        ($view:expr, $len:expr) => {{
+            let view = $view;
+            assert!(is_fat(view));
+            assert_eq!((view as *const _ as *const [u64]).len(), $len);
+        }};
+    }
+    fat_with_length!(&*b, 3);
+    fat_with_length!(&*c, 5);
+    fat_with_length!(&*d, 6);
+    fat_with_length!(&*e, 4);
+    fat_with_length!(c.get(..n), 3);
+    // A part of a static length, of a labeled array, is a plain pointer.
+    assert!(is_thin(e.get(..U1)));
 }
 
 #[test]

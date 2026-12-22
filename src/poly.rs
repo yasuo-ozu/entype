@@ -451,7 +451,7 @@ macro_rules! poly_elements {
 #[cfg(not(feature = "alloc"))]
 impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
     type Repr<T> = crate::array::Unallocated<T>;
-    type Kind = crate::sealed::LabeledKind;
+    type Elements<T> = [T];
 
     fn repr_from_fn<T>(self, _: impl FnMut(usize) -> T) -> Self::Repr<T> {
         #[allow(clippy::let_unit_value)]
@@ -478,7 +478,7 @@ impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
 #[cfg(feature = "alloc")]
 impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
     type Repr<T> = Box<[T]>;
-    type Kind = crate::sealed::LabeledKind;
+    type Elements<T> = [T];
 
     fn repr_from_fn<T>(self, f: impl FnMut(usize) -> T) -> Box<[T]> {
         (0..self.value()).map(f).collect()

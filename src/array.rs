@@ -65,10 +65,10 @@ use core::hash::Hash;
 use core::hash::Hasher;
 #[cfg(feature = "alloc")]
 use core::mem::MaybeUninit;
+pub(crate) use storage::Cells;
 pub(crate) use storage::Repr;
 #[cfg(not(feature = "alloc"))]
-pub use storage::Unallocated;
-pub use storage::{Cells, Empty, Halves, Snoc, StaticCells};
+pub(crate) use storage::Unallocated;
 pub use view::{ArrayIndex, FixedIter, FixedIterMut, Iter, IterMut, Span, View, span};
 
 /// A sequence of exactly `D` elements of `T`.
@@ -159,7 +159,8 @@ impl<D: Nat, T> Array<D, T> {
     pub(crate) unsafe fn relength<E: Nat>(self, dim: E) -> Array<E, T> {
         debug_assert_eq!(dim.value(), self.len());
         Array {
-            storage: dim.repr_from_cells(self.storage),
+            // SAFETY: `dim` holds this array's length, the caller's promise.
+            storage: unsafe { dim.repr_from_cells(self.storage) },
         }
     }
 
@@ -424,7 +425,8 @@ impl<D: Static, T> Array<D, T> {
         }
         let items = core::mem::ManuallyDrop::new(items);
         // SAFETY: for a static `D`, the storage has the layout of `[T; D]`
-        // (see `StaticCells`), and the caller promises `A` has it too. `items`
+        // (the `layout` tests in `storage.rs` check it), and the caller
+        // promises `A` has it too. `items`
         // is not dropped, so each element moves once.
         let storage = unsafe { core::ptr::read((&*items as *const A).cast::<Repr<D, T>>()) };
         Array { storage }
@@ -482,13 +484,16 @@ impl<'a, D: Nat, T> IntoIterator for &'a Array<D, T> {
     }
 }
 
+// Zero cost: the iterator of `into_fixed_iter`, counted. `tests/zero_cost.rs`
+// checks a loop over a static length is one block.
 impl<D: Nat, T> IntoIterator for Array<D, T> {
     type Item = T;
-    type IntoIter = <Repr<D, T> as Cells<T>>::IntoItems;
+    type IntoIter = crate::iter::Counted<IntoIter<D, T>>;
 
     /// Moves the elements out, in index order.
+    #[inline(always)]
     fn into_iter(self) -> Self::IntoIter {
-        self.storage.into_items()
+        self.into_fixed_iter().into_iter()
     }
 }
 

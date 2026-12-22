@@ -226,15 +226,17 @@ mod sealed {
         ) -> Result<[T; N], alloc::boxed::Box<[T]>>;
 
         /// Moves the elements of `cells` into storage of this length, in
-        /// order. `cells` must hold exactly `value()` elements.
+        /// order. For a labeled number, boxed cells are kept as they are, with
+        /// their allocation.
         ///
-        /// - For a static number, too few elements cause a panic, and extra
-        ///   ones are dropped.
-        /// - For a labeled number, boxed cells are kept as they are, with
-        ///   their allocation.
-        fn repr_from_cells<T>(self, cells: impl crate::array::Cells<T>) -> Self::Repr<T> {
+        /// # Safety
+        ///
+        /// `cells` holds exactly `value()` elements.
+        #[allow(unsafe_code)]
+        unsafe fn repr_from_cells<T>(self, cells: impl crate::array::Cells<T>) -> Self::Repr<T> {
             let mut items = cells.into_items();
-            self.repr_from_fn(|_| items.next().expect("one item per element"))
+            // SAFETY: one item per element, the caller's promise.
+            self.repr_from_fn(|_| unsafe { items.next().unwrap_unchecked() })
         }
 
         /// Builds storage of this length, with a clone of `value` in every
@@ -245,6 +247,7 @@ mod sealed {
 
         /// Collects `items` into storage of this length. Returns `None` unless
         /// there are exactly `value()` items.
+        #[allow(unsafe_code)]
         fn repr_try_from_iter<T>(self, items: impl IntoIterator<Item = T>) -> Option<Self::Repr<T>>
         where
             Self: Copy,
@@ -254,11 +257,14 @@ mod sealed {
             // Staged through `Option<T>` in storage of this length, so a short
             // iterator is detectable, and a static one allocates nothing.
             let mut staged: Self::Repr<Option<T>> = self.repr_from_fn(|_| items.next());
-            if items.next().is_some() || staged.iter().any(Option::is_none) {
+            if items.next().is_some() || staged.iter_mut().any(|slot| slot.is_none()) {
                 return None;
             }
             let mut slots = staged.iter_mut();
-            Some(self.repr_from_fn(|_| slots.next().and_then(Option::take).expect("checked above")))
+            // SAFETY: checked above: one slot per element, and each is `Some`.
+            Some(self.repr_from_fn(|_| unsafe {
+                slots.next().and_then(Option::take).unwrap_unchecked()
+            }))
         }
     }
 

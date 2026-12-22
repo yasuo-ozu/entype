@@ -847,6 +847,16 @@ fn double_by_mut_u8(a: &mut Array<U8, u32>) {
     }
 }
 
+/// A `for` loop over an `Array` by value: the elements move out, and the loop
+/// unrolls as for `&Array`.
+fn sum_by_value_u8(a: Array<U8, u32>) -> u32 {
+    let mut sum = 0u32;
+    for x in a {
+        sum = sum.wrapping_add(x);
+    }
+    sum
+}
+
 #[test]
 fn a_loop_over_a_short_static_array_is_one_block() {
     assert_ir!(
@@ -860,7 +870,8 @@ fn a_loop_over_a_short_static_array_is_one_block() {
         double_by_mut_u0,
         double_by_mut_u1,
         sum_by_ref_u8,
-        double_by_mut_u8
+        double_by_mut_u8,
+        sum_by_value_u8
     );
     let mut one: Array<U1, u32> = [7].into();
     assert_eq!(sum_by_ref_u1(&one), 7);
@@ -868,6 +879,7 @@ fn a_loop_over_a_short_static_array_is_one_block() {
     assert_eq!(one[U0], 14);
     let mut eight: Array<U8, u32> = range(Z, U8).map(|i| i as u32).collect();
     assert_eq!(sum_by_ref_u8(&eight), 28);
+    assert_eq!(sum_by_value_u8(eight), 28);
     double_by_mut_u8(&mut eight);
     assert_eq!(*eight, [0, 2, 4, 6, 8, 10, 12, 14]);
     let mut none: Array<U0, u32> = [].into();

@@ -885,12 +885,16 @@ pub trait NatCmp<Rhs>: Nat {
 
     /// Compares the values and returns the result as `Out`. `Rhs` must be a
     /// number, because [`Inf`] has no value.
+    #[allow(unsafe_code)]
     fn cmp(self, rhs: Rhs) -> Self::Out
     where
         Rhs: Nat,
     {
-        Self::Out::from_ordering(self.value().cmp(&rhs.value()))
-            .expect("the type-level comparison agrees with the values")
+        let ordering = self.value().cmp(&rhs.value());
+        // SAFETY: `Out` is what the types decide about the two numbers, and
+        // each value is what its type says, so the values compare as `Out`
+        // allows. `Rhs: Nat` keeps this to the crate's own numbers.
+        unsafe { Self::Out::from_ordering(ordering).unwrap_unchecked() }
     }
 }
 

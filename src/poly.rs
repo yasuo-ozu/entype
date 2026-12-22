@@ -490,7 +490,8 @@ impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
         (0..self.value()).map(f).collect()
     }
 
-    fn repr_from_cells<T>(self, cells: impl Cells<T>) -> Box<[T]> {
+    #[allow(unsafe_code)]
+    unsafe fn repr_from_cells<T>(self, cells: impl Cells<T>) -> Box<[T]> {
         cells.into_boxed()
     }
 

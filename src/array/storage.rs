@@ -21,51 +21,12 @@ use core::mem::MaybeUninit;
 ///   [`Snoc`]. The tree is laid out as `[T; N]`.
 /// - A labeled number stores them in a boxed slice, `Box<[T]>`.
 ///
-/// On the tree, [`get`](Self::get) walks down from the root, and the default
-/// [`iter`](Self::iter) calls `get` for each index. [`Array`] does not do
-/// this: it indexes and iterates through the slice its elements form. When
-/// you use this trait directly, prefer [`iter_mut`](Self::iter_mut),
-/// [`zip_mut`](Self::zip_mut) and [`fold_zip`](Self::fold_zip) over repeated
-/// calls to `get`. They follow the tree.
-///
 /// Generic code cannot see that the storage of an array is `Clone` when `T`
 /// is. So [`clone_cells`](Self::clone_cells), [`eq_cells`](Self::eq_cells)
 /// and [`hash_cells`](Self::hash_cells) do those jobs.
 ///
 /// [`Array`]: crate::array::Array
 pub trait Cells<T>: Sized {
-    /// Returns how many elements this holds.
-    fn len(&self) -> usize;
-
-    /// Borrows the element at `index`, or returns `None` if `index` is out of
-    /// range.
-    fn get(&self, index: usize) -> Option<&T>;
-
-    /// Mutably borrows the element at `index`, or returns `None` if `index` is
-    /// out of range.
-    fn get_mut(&mut self, index: usize) -> Option<&mut T>;
-
-    /// Calls `f` on each pair of elements at the same index, in index order.
-    ///
-    /// # Panics
-    ///
-    /// If the lengths differ. This can happen only where the type does not fix
-    /// the length, as with a boxed slice.
-    fn zip_mut(&mut self, other: &Self, f: &mut impl FnMut(&mut T, &T));
-
-    /// Folds over each pair of elements at the same index, in index order.
-    ///
-    /// # Panics
-    ///
-    /// If the lengths differ. This can happen only where the type does not fix
-    /// the length, as with a boxed slice.
-    fn fold_zip<A>(&self, other: &Self, init: A, f: &mut impl FnMut(A, &T, &T) -> A) -> A;
-
-    /// Returns `true` if there are no elements.
-    fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// The iterator that [`into_items`](Self::into_items) returns.
     type IntoItems: DoubleEndedIterator<Item = T>;
 
@@ -77,14 +38,6 @@ pub trait Cells<T>: Sized {
     #[cfg(feature = "alloc")]
     fn into_boxed(self) -> Box<[T]> {
         self.into_items().collect()
-    }
-
-    /// Iterates over the elements by reference, in index order.
-    fn iter<'a>(&'a self) -> impl Iterator<Item = &'a T>
-    where
-        T: 'a,
-    {
-        (0..self.len()).map(move |index| self.get(index).expect("index below len"))
     }
 
     /// The iterator that [`iter_mut`](Self::iter_mut) returns.
@@ -110,61 +63,16 @@ pub trait Cells<T>: Sized {
     fn hash_cells<H: Hasher>(&self, state: &mut H)
     where
         T: Hash;
-
-    /// Overwrites the element at `index`.
-    ///
-    /// # Panics
-    ///
-    /// If `index >= len()`.
-    fn set(&mut self, index: usize, value: T) {
-        *self.get_mut(index).expect("index out of range") = value;
-    }
-
-    /// Swaps the elements at two indices.
-    ///
-    /// # Panics
-    ///
-    /// If either index is out of range.
-    fn swap(&mut self, left: usize, right: usize)
-    where
-        T: Clone,
-    {
-        let a = self.get(left).expect("index out of range").clone();
-        let b = self.get(right).expect("index out of range").clone();
-        self.set(left, b);
-        self.set(right, a);
-    }
-}
-
-/// [`Cells`] whose type fixes the length. You build them without giving a
-/// length.
-///
-/// # Layout
-///
-/// For a [`Static`](trait@crate::nat::Static) `N`, the storage that `N` picks
-/// for `T`, a tree of [`Halves`], [`Snoc`] and [`Empty`], has the same size,
-/// alignment and element order as `[T; N]`. Your `unsafe` code may rely on
-/// this. It is a guarantee within Rust only. Do not rely on it across a C FFI
-/// boundary.
-pub trait StaticCells<T>: Cells<T> {
-    /// The length, known at compile time.
-    const LEN: usize;
-
-    /// Fills every slot by calling `f` with the indices from `offset` upward.
-    /// It calls `f` in index order, so `f` may take items from an iterator.
-    fn from_fn_offset(offset: usize, f: &mut impl FnMut(usize) -> T) -> Self;
 }
 
 /// Storage for zero elements.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Empty<T>([T; 0]);
 
 /// Storage for `2n` elements: a low half of `n`, then a high half of `n`.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Halves<S> {
     low: S,
     high: S,
@@ -173,48 +81,16 @@ pub struct Halves<S> {
 /// Storage for the elements of `R`, then one more `T` at the end.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Snoc<R, T> {
     rest: R,
     last: T,
 }
-
-// `Halves` and `Snoc` read the length of their parts at run time rather than
-// from `StaticCells::LEN`: a number's `Backing` impl only knows that its parts
-// are `Cells`. For static parts the lengths are constants, which inlining
-// folds.
 
 impl<T, R: Cells<T>> Cells<T> for Snoc<R, T> {
     type IntoItems = core::iter::Chain<R::IntoItems, core::iter::Once<T>>;
 
     fn into_items(self) -> Self::IntoItems {
         self.rest.into_items().chain(core::iter::once(self.last))
-    }
-
-    fn len(&self) -> usize {
-        self.rest.len() + 1
-    }
-
-    fn get(&self, index: usize) -> Option<&T> {
-        let split = self.rest.len();
-        if index < split {
-            self.rest.get(index)
-        } else if index == split {
-            Some(&self.last)
-        } else {
-            None
-        }
-    }
-
-    fn get_mut(&mut self, index: usize) -> Option<&mut T> {
-        let split = self.rest.len();
-        if index < split {
-            self.rest.get_mut(index)
-        } else if index == split {
-            Some(&mut self.last)
-        } else {
-            None
-        }
     }
 
     type IterMut<'a>
@@ -251,26 +127,6 @@ impl<T, R: Cells<T>> Cells<T> for Snoc<R, T> {
         self.rest.hash_cells(state);
         self.last.hash(state);
     }
-
-    fn zip_mut(&mut self, other: &Self, f: &mut impl FnMut(&mut T, &T)) {
-        self.rest.zip_mut(&other.rest, f);
-        f(&mut self.last, &other.last);
-    }
-
-    fn fold_zip<A>(&self, other: &Self, init: A, f: &mut impl FnMut(A, &T, &T) -> A) -> A {
-        let acc = self.rest.fold_zip(&other.rest, init, f);
-        f(acc, &self.last, &other.last)
-    }
-}
-
-impl<T, R: StaticCells<T>> StaticCells<T> for Snoc<R, T> {
-    const LEN: usize = R::LEN + 1;
-
-    fn from_fn_offset(offset: usize, f: &mut impl FnMut(usize) -> T) -> Self {
-        let rest = R::from_fn_offset(offset, f);
-        let last = f(offset + R::LEN);
-        Snoc { rest, last }
-    }
 }
 
 impl<T> Cells<T> for Empty<T> {
@@ -278,18 +134,6 @@ impl<T> Cells<T> for Empty<T> {
 
     fn into_items(self) -> Self::IntoItems {
         self.0.into_iter()
-    }
-
-    fn len(&self) -> usize {
-        0
-    }
-
-    fn get(&self, _index: usize) -> Option<&T> {
-        None
-    }
-
-    fn get_mut(&mut self, _index: usize) -> Option<&mut T> {
-        None
     }
 
     type IterMut<'a>
@@ -321,12 +165,6 @@ impl<T> Cells<T> for Empty<T> {
         T: Hash,
     {
     }
-
-    fn zip_mut(&mut self, _other: &Self, _f: &mut impl FnMut(&mut T, &T)) {}
-
-    fn fold_zip<A>(&self, _other: &Self, init: A, _f: &mut impl FnMut(A, &T, &T) -> A) -> A {
-        init
-    }
 }
 
 /// Without `alloc`, the storage of an array of a labeled length. It cannot be
@@ -351,18 +189,6 @@ impl<T> Cells<T> for Unallocated<T> {
     type IntoItems = core::iter::Empty<T>;
 
     fn into_items(self) -> Self::IntoItems {
-        match self.never {}
-    }
-
-    fn len(&self) -> usize {
-        match self.never {}
-    }
-
-    fn get(&self, _index: usize) -> Option<&T> {
-        match self.never {}
-    }
-
-    fn get_mut(&mut self, _index: usize) -> Option<&mut T> {
         match self.never {}
     }
 
@@ -396,22 +222,6 @@ impl<T> Cells<T> for Unallocated<T> {
     {
         match self.never {}
     }
-
-    fn zip_mut(&mut self, _other: &Self, _f: &mut impl FnMut(&mut T, &T)) {
-        match self.never {}
-    }
-
-    fn fold_zip<A>(&self, _other: &Self, _init: A, _f: &mut impl FnMut(A, &T, &T) -> A) -> A {
-        match self.never {}
-    }
-}
-
-impl<T> StaticCells<T> for Empty<T> {
-    const LEN: usize = 0;
-
-    fn from_fn_offset(_offset: usize, _f: &mut impl FnMut(usize) -> T) -> Self {
-        Empty([])
-    }
 }
 
 impl<T, S: Cells<T>> Cells<T> for Halves<S> {
@@ -419,28 +229,6 @@ impl<T, S: Cells<T>> Cells<T> for Halves<S> {
 
     fn into_items(self) -> Self::IntoItems {
         self.low.into_items().chain(self.high.into_items())
-    }
-
-    fn len(&self) -> usize {
-        2 * self.low.len()
-    }
-
-    fn get(&self, index: usize) -> Option<&T> {
-        let split = self.low.len();
-        if index < split {
-            self.low.get(index)
-        } else {
-            self.high.get(index - split)
-        }
-    }
-
-    fn get_mut(&mut self, index: usize) -> Option<&mut T> {
-        let split = self.low.len();
-        if index < split {
-            self.low.get_mut(index)
-        } else {
-            self.high.get_mut(index - split)
-        }
     }
 
     type IterMut<'a>
@@ -477,26 +265,6 @@ impl<T, S: Cells<T>> Cells<T> for Halves<S> {
         self.low.hash_cells(state);
         self.high.hash_cells(state);
     }
-
-    fn zip_mut(&mut self, other: &Self, f: &mut impl FnMut(&mut T, &T)) {
-        self.low.zip_mut(&other.low, f);
-        self.high.zip_mut(&other.high, f);
-    }
-
-    fn fold_zip<A>(&self, other: &Self, init: A, f: &mut impl FnMut(A, &T, &T) -> A) -> A {
-        let acc = self.low.fold_zip(&other.low, init, f);
-        self.high.fold_zip(&other.high, acc, f)
-    }
-}
-
-impl<T, S: StaticCells<T>> StaticCells<T> for Halves<S> {
-    const LEN: usize = 2 * S::LEN;
-
-    fn from_fn_offset(offset: usize, f: &mut impl FnMut(usize) -> T) -> Self {
-        let low = S::from_fn_offset(offset, f);
-        let high = S::from_fn_offset(offset + S::LEN, f);
-        Halves { low, high }
-    }
 }
 
 /// A boxed slice is the storage for a labeled length. It is one allocation of
@@ -511,18 +279,6 @@ impl<T> Cells<T> for Box<[T]> {
 
     fn into_boxed(self) -> Box<[T]> {
         self
-    }
-
-    fn len(&self) -> usize {
-        <[T]>::len(self)
-    }
-
-    fn get(&self, index: usize) -> Option<&T> {
-        <[T]>::get(self, index)
-    }
-
-    fn get_mut(&mut self, index: usize) -> Option<&mut T> {
-        <[T]>::get_mut(self, index)
     }
 
     type IterMut<'a>
@@ -555,33 +311,6 @@ impl<T> Cells<T> for Box<[T]> {
     {
         self.hash(state);
     }
-
-    fn zip_mut(&mut self, other: &Self, f: &mut impl FnMut(&mut T, &T)) {
-        assert_same_len(self, other);
-        for (a, b) in <[T]>::iter_mut(self).zip(other.iter()) {
-            f(a, b);
-        }
-    }
-
-    fn fold_zip<A>(&self, other: &Self, init: A, f: &mut impl FnMut(A, &T, &T) -> A) -> A {
-        assert_same_len(self, other);
-        let mut acc = init;
-        for (a, b) in <[T]>::iter(self).zip(other.iter()) {
-            acc = f(acc, a, b);
-        }
-        acc
-    }
-}
-
-/// Panics unless two boxed slices, combined element by element, have one
-/// length. Their type does not fix it.
-#[cfg(feature = "alloc")]
-fn assert_same_len<T>(a: &[T], b: &[T]) {
-    assert_eq!(
-        a.len(),
-        b.len(),
-        "dynamic lengths must match to be combined"
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -592,7 +321,8 @@ fn assert_same_len<T>(a: &[T], b: &[T]) {
 ///
 /// # Safety
 ///
-/// `S` is laid out as `[T; N]`: see [`StaticCells`].
+/// `S` is laid out as `[T; N]`, as static storage is: the `layout` tests
+/// check it.
 #[cfg(feature = "alloc")]
 #[allow(unsafe_code)]
 #[inline(always)]
@@ -820,7 +550,7 @@ macro_rules! digit_lengths {
                 // built only from `Empty`, `Halves` and `Snoc`. Those are
                 // `#[repr(C)]` with fields that are `T`s or such trees, so it
                 // has the layout of `[T; LEN]`, `LEN` being `8 * N::USIZE + k`
-                // (see `StaticCells`), every element initialized, in index
+                // (the `layout` tests check it), every element initialized, in index
                 // order. `LEN` is worked out when the code is built (see
                 // `digit_len!`), so it is the length the storage has, never one
                 // that wrapped.
@@ -863,7 +593,7 @@ pub(crate) type Repr<D, T> = <D as crate::sealed::Backing>::Repr<T>;
 
 #[cfg(all(test, feature = "alloc"))]
 mod layout {
-    //! Tests for the `[T; N]` layout guarantee on [`StaticCells`].
+    //! Tests for the `[T; N]` layout of static storage.
 
     use super::*;
     use crate::algebra::{U0, U1, U7, U8, U9, U16, U63, U64};
@@ -929,58 +659,24 @@ mod layout {
     #[test]
     fn storage_length_matches_the_number() {
         use crate::algebra::{Prod, Sum, U2, U3, U4, U5, U15, U17, U31, U33};
-        assert_eq!(<Repr<U0, bool> as StaticCells<bool>>::LEN, 0);
-        assert_eq!(<Repr<U1, bool> as StaticCells<bool>>::LEN, 1);
-        assert_eq!(<Repr<U2, bool> as StaticCells<bool>>::LEN, 2);
-        assert_eq!(<Repr<U3, bool> as StaticCells<bool>>::LEN, 3);
-        assert_eq!(<Repr<U4, bool> as StaticCells<bool>>::LEN, 4);
-        assert_eq!(<Repr<U5, bool> as StaticCells<bool>>::LEN, 5);
-        assert_eq!(<Repr<U7, bool> as StaticCells<bool>>::LEN, 7);
-        assert_eq!(<Repr<U8, bool> as StaticCells<bool>>::LEN, 8);
-        assert_eq!(<Repr<U9, bool> as StaticCells<bool>>::LEN, 9);
-        assert_eq!(<Repr<U15, bool> as StaticCells<bool>>::LEN, 15);
-        assert_eq!(<Repr<U16, bool> as StaticCells<bool>>::LEN, 16);
-        assert_eq!(<Repr<U17, bool> as StaticCells<bool>>::LEN, 17);
-        assert_eq!(<Repr<U31, bool> as StaticCells<bool>>::LEN, 31);
-        assert_eq!(<Repr<U33, bool> as StaticCells<bool>>::LEN, 33);
-        assert_eq!(<Repr<U64, bool> as StaticCells<bool>>::LEN, 64);
+        assert_eq!(size_of::<Repr<U0, u8>>(), 0);
+        assert_eq!(size_of::<Repr<U1, u8>>(), 1);
+        assert_eq!(size_of::<Repr<U2, u8>>(), 2);
+        assert_eq!(size_of::<Repr<U3, u8>>(), 3);
+        assert_eq!(size_of::<Repr<U4, u8>>(), 4);
+        assert_eq!(size_of::<Repr<U5, u8>>(), 5);
+        assert_eq!(size_of::<Repr<U7, u8>>(), 7);
+        assert_eq!(size_of::<Repr<U8, u8>>(), 8);
+        assert_eq!(size_of::<Repr<U9, u8>>(), 9);
+        assert_eq!(size_of::<Repr<U15, u8>>(), 15);
+        assert_eq!(size_of::<Repr<U16, u8>>(), 16);
+        assert_eq!(size_of::<Repr<U17, u8>>(), 17);
+        assert_eq!(size_of::<Repr<U31, u8>>(), 31);
+        assert_eq!(size_of::<Repr<U33, u8>>(), 33);
+        assert_eq!(size_of::<Repr<U64, u8>>(), 64);
         // And through the arithmetic, which is where a wrong `Repr` would
         // silently truncate a tensor product.
-        assert_eq!(<Repr<Sum<U9, U7>, bool> as StaticCells<bool>>::LEN, 16);
-        assert_eq!(<Repr<Prod<U5, U5>, bool> as StaticCells<bool>>::LEN, 25);
-    }
-}
-
-#[cfg(all(test, feature = "serde"))]
-mod serde_round_trip {
-    //! The storage serializes, and deserializes back to the same.
-
-    use super::*;
-    use crate::algebra::{U1, U2, U5, Z};
-    use core::fmt::Debug;
-
-    fn round_trip<T: PartialEq + Debug + serde::Serialize + for<'de> serde::Deserialize<'de>>(
-        value: &T,
-    ) {
-        let json = serde_json::to_string(value).expect("serializes");
-        let back: T = serde_json::from_str(&json).expect("deserializes");
-        assert_eq!(value, &back, "round trip through {json:?}");
-    }
-
-    #[test]
-    fn static_storage_round_trips() {
-        // Built through `StaticCells`: the trait that numbers build their
-        // storage with is the crate's own.
-        let zero: Repr<Z, i32> = StaticCells::from_fn_offset(0, &mut |i| i as i32);
-        round_trip(&zero);
-
-        let one: Repr<U1, i32> = StaticCells::from_fn_offset(0, &mut |i| i as i32);
-        round_trip(&one);
-
-        let two: Repr<U2, i32> = StaticCells::from_fn_offset(0, &mut |i| (i as i32) * 10);
-        round_trip(&two);
-
-        let five: Repr<U5, i32> = StaticCells::from_fn_offset(0, &mut |i| (i as i32) * 10);
-        round_trip(&five);
+        assert_eq!(size_of::<Repr<Sum<U9, U7>, u8>>(), 16);
+        assert_eq!(size_of::<Repr<Prod<U5, U5>, u8>>(), 25);
     }
 }

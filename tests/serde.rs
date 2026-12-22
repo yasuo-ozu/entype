@@ -23,7 +23,6 @@ fn round_trip<T: PartialEq + Debug + serde::Serialize + for<'de> serde::Deserial
 fn markers_round_trip() {
     round_trip(&Z);
     round_trip(&U3::default());
-    round_trip(&Empty::<i32>::default());
     round_trip(&Less);
     round_trip(&Equal);
     round_trip(&Greater);

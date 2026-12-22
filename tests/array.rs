@@ -600,3 +600,24 @@ fn as_std_borrows_a_rust_array_or_the_slice() {
     b.as_std_mut::<2>().expect_err("a labeled length")[1] = 7;
     assert_eq!(*b, [0, 7]);
 }
+
+#[test]
+#[entype]
+fn swap_takes_two_indices_proven_in_bounds() {
+    use entype::proof::UsizeBounds;
+
+    let mut a: Array<U4, u32> = [1, 2, 3, 4].into();
+    a.swap(U0, U3);
+    assert_eq!(*a, [4, 2, 3, 1]);
+    a.swap(U1, U1);
+    assert_eq!(*a, [4, 2, 3, 1]);
+    a.get_mut(U1..).swap(U0, U2);
+    assert_eq!(*a, [4, 1, 3, 2]);
+
+    // A run-time length, with indices checked on purpose.
+    let n = entype!(3);
+    let mut b: Array<_, String> = range(Z, n).map(|i| i.to_string()).collect();
+    let (i, j) = (0.below(n).expect("0 < 3"), 2.below(n).expect("2 < 3"));
+    b.swap(i, j);
+    assert_eq!(*b, ["2", "1", "0"]);
+}

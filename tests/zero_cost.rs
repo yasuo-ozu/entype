@@ -643,6 +643,20 @@ fn split_mut_then_write<Cx: Context>(
     tail[q] = 2;
 }
 
+/// `swap` by static numbers: two loads and two stores.
+fn swap_by_numbers(r: &mut View<U8, u64>) {
+    r.swap(U1, U6);
+}
+
+/// `swap` by proofs checked at run time: no check again.
+fn swap_by_proofs<Cx: Context>(
+    r: &mut View<Rows<Cx>, u64>,
+    p: InRange<U0, usize, Rows<Cx>>,
+    q: InRange<U0, Cols<Cx>, Rows<Cx>>,
+) {
+    r.swap(p, q);
+}
+
 #[test]
 fn parts_and_splits_check_nothing() {
     assert_ir!(
@@ -655,7 +669,9 @@ fn parts_and_splits_check_nothing() {
         part_up_to_a_label::<Grid>,
         part_through_a_proof::<Grid>,
         span_of_labels::<Grid>,
-        split_mut_then_write::<Grid>
+        split_mut_then_write::<Grid>,
+        swap_by_numbers,
+        swap_by_proofs::<Grid>
     );
 }
 
@@ -676,6 +692,13 @@ fn parts_and_splits_give_what_they_claim() {
     let c: Array<_, u64> = range(Z, n).map(|i| i as u64).collect();
     let q = 2.below(m + U1).unwrap();
     assert_eq!(part_through_a_proof(&c, m.below(n).unwrap(), q), 2);
+
+    let mut d: Array<U8, u64> = range(Z, U8).map(|i| i as u64).collect();
+    swap_by_numbers(&mut d);
+    assert_eq!((d[U1], d[U6]), (6, 1));
+    let mut e: Array<_, u64> = range(Z, n).map(|i| i as u64).collect();
+    swap_by_proofs(&mut e, 0.below(n).unwrap(), m.below(n).unwrap());
+    assert_eq!(*e, [2, 1, 0, 3]);
 }
 
 /// One step of the iterator of a `&View`, as a `dyn Iterator` calls it: not

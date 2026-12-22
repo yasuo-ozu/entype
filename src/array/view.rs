@@ -185,6 +185,27 @@ impl<D: Nat, T> View<D, T> {
         (self.get(..i), self.get(i..))
     }
 
+    /// Swaps the elements at `a` and `b`, with no check at run time: each must
+    /// be evidence that it is less than `D`, as for `[]`. It hides the slice
+    /// method `swap`, which takes `usize`s and checks them. You can still call
+    /// that as `a.as_mut_slice().swap(i, j)`.
+    // Zero cost: two loads and two stores. `tests/zero_cost.rs` checks it.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn swap<P, Q>(&mut self, a: P, b: Q)
+    where
+        P: Within<U0, D>,
+        Q: Within<U0, D>,
+    {
+        let elements = self.as_mut_slice();
+        let len = elements.len();
+        let (i, j) = (proven_index::<D, P>(a, len), proven_index::<D, Q>(b, len));
+        let first = elements.as_mut_ptr();
+        // SAFETY: the evidence shows `i` and `j` are below `D`, the length.
+        // `ptr::swap` allows the two to be one element.
+        unsafe { core::ptr::swap(first.add(i), first.add(j)) }
+    }
+
     /// Splits this into the first `i` elements and the rest, mutably. See
     /// [`split_at`](Self::split_at).
     #[allow(clippy::type_complexity, unsafe_code)]

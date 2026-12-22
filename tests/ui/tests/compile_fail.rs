@@ -3410,3 +3410,14 @@ mod fail_as_std_of_another_length {
         v.as_std()
     }
 }
+
+/// `swap` takes only indices the types put below the length.
+#[subcrate(::entype, should_error = "E0277")]
+mod fail_swap_past_the_end {
+    use entype::algebra::{U0, U4};
+    use entype::array::Array;
+
+    pub fn f(a: &mut Array<U4, i32>) {
+        a.swap(U0, U4);
+    }
+}

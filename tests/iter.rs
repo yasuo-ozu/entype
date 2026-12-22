@@ -745,3 +745,51 @@ fn a_boxed_dyn_fixed_iterator_is_one_too() {
     let a: Array<U3, usize> = it.rev().collect();
     assert_eq!(*a, [2, 1, 0]);
 }
+
+#[test]
+fn results_collect_into_ok_of_the_collection() {
+    let all: Result<Array<U3, u32>, &str> = range(Z, U3).map(|i| Ok(i as u32 * 10)).collect();
+    assert_eq!(*all.expect("no error"), [0, 10, 20]);
+}
+
+#[test]
+fn the_first_error_ends_the_collection() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    // Counts the `Ok` values dropped, so that none of them leaks.
+    struct Counter(Rc<Cell<usize>>);
+    impl Drop for Counter {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    let dropped = Rc::new(Cell::new(0));
+    let taken = Cell::new(0);
+    let result: Result<Array<U5, Counter>, usize> = range(Z, U5)
+        .map(|i| {
+            taken.set(taken.get() + 1);
+            if i < 2 {
+                Ok(Counter(dropped.clone()))
+            } else {
+                Err(i)
+            }
+        })
+        .collect();
+    assert_eq!(result.err(), Some(2), "the first of the errors");
+    assert_eq!(taken.get(), 3, "no item after the first error");
+    assert_eq!(dropped.get(), 2, "each `Ok` value is dropped once");
+}
+
+#[test]
+#[entype]
+fn results_collect_into_any_collection_of_a_labeled_count() {
+    let n = entype!(4);
+    let ok: Result<Vec<usize>, String> = range(Z, n).map(Ok).collect();
+    assert_eq!(ok, Ok(vec![0, 1, 2, 3]));
+    let err: Result<Vec<usize>, String> = range(Z, n)
+        .map(|i| if i == 3 { Err(format!("{i}")) } else { Ok(i) })
+        .collect();
+    assert_eq!(err, Err("3".to_owned()));
+}

@@ -809,6 +809,7 @@ impl<I: FixedIterator> IntoFixedIterator for I {
 /// - With `alloc`: `Vec`, `VecDeque`, `LinkedList`, `BinaryHeap`, `BTreeSet`,
 ///   `BTreeMap`, `Box<[T]>`, `Rc<[T]>`, `Arc<[T]>` and `String`, for any
 ///   count.
+/// - `Result<C, E>` from items `Result<T, E>`, where `C` takes the `T`s.
 ///
 /// Another [`FromIterator`] type can implement it through [`Counted`]:
 ///
@@ -879,6 +880,74 @@ impl<T, N: Nat> FromFixedIterator<T, N> for alloc::boxed::Box<Array<N, T>> {
         );
         // SAFETY: `write_from_fn` initialized it.
         unsafe { array.assume_init() }
+    }
+}
+
+/// The first error, or `Ok` of the collection when no item is an error, as for
+/// [`Result`]'s [`FromIterator`]. It takes no item after the first error.
+///
+/// `C` must get all `N` items, so they are gathered first, in an
+/// `Array<N, Option<T>>`. For a labeled `N`, that needs `alloc`.
+impl<T, E, C, N> FromFixedIterator<Result<T, E>, N> for Result<C, E>
+where
+    C: FromFixedIterator<T, N>,
+    N: Nat,
+{
+    #[allow(unsafe_code)]
+    fn from_fixed_iter<I: FixedIterator<Item = Result<T, E>, COUNT = N>>(iter: I) -> Self {
+        let mut error = None;
+        let items: Array<N, Option<T>> = UntilError {
+            iter,
+            error: &mut error,
+        }
+        .collect();
+        match error {
+            Some(error) => Err(error),
+            // SAFETY: with no error, every item was `Ok`, so every one is
+            // `Some`.
+            None => Ok(items
+                .into_fixed_iter()
+                .map(|item| unsafe { item.unwrap_unchecked() })
+                .collect()),
+        }
+    }
+}
+
+/// The `Ok` items of `iter` as `Some`. From the first error on, `None`, with no
+/// more items taken from `iter`; the error goes to `error`.
+struct UntilError<'e, I, E> {
+    iter: I,
+    error: &'e mut Option<E>,
+}
+
+#[allow(unsafe_code)]
+// SAFETY: the count is that of `iter`, and each call takes at most one item
+// from `iter`, so `iter` is called no more often than this is.
+unsafe impl<I, T, E> FixedIterator for UntilError<'_, I, E>
+where
+    I: FixedIterator<Item = Result<T, E>>,
+{
+    type Item = Option<T>;
+    type COUNT = I::COUNT;
+
+    #[inline(always)]
+    fn count(&self) -> I::COUNT {
+        self.iter.count()
+    }
+
+    #[inline(always)]
+    unsafe fn next_unchecked(&mut self) -> Option<T> {
+        if self.error.is_some() {
+            return None;
+        }
+        // SAFETY: the caller keeps to the count, which is that of `iter`.
+        match unsafe { self.iter.next_unchecked() } {
+            Ok(item) => Some(item),
+            Err(error) => {
+                *self.error = Some(error);
+                None
+            }
+        }
     }
 }
 

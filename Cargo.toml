@@ -1,7 +1,7 @@
 [workspace]
-members = ["macros", "tests/ui"]
+members = ["macros", "matrix", "tests/ui"]
 # `cargo test` at the root runs the UI suite too.
-default-members = [".", "tests/ui"]
+default-members = [".", "matrix", "tests/ui"]
 
 [package]
 name = "entype"

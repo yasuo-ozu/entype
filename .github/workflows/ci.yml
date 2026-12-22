@@ -39,3 +39,5 @@ jobs:
       # Without `alloc`, with `macros`: `#[entype]` and `entype!` with no heap, as
       # a `no_std` user without an allocator has them.
       - run: cargo test -p entype --no-default-features --features macros --no-fail-fast
+      # entype-matrix with only the features it asks of entype.
+      - run: cargo test -p entype-matrix --no-fail-fast

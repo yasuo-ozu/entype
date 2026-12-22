@@ -3380,3 +3380,33 @@ mod fail_a_rust_array_longer_than_1024 {
         let _ = IntoFixedIterator::into_fixed_iter([0u8; 1025]);
     }
 }
+
+/// An `Array` moves out only into a Rust array of its own length.
+#[subcrate(
+    ::entype,
+    should_error = "E0080",
+    should_error = "the `Array`'s length is not the Rust array's"
+)]
+mod fail_into_std_of_another_length {
+    use entype::algebra::U3;
+    use entype::array::Array;
+
+    pub fn f(a: Array<U3, i32>) -> Result<[i32; 2], Box<[i32]>> {
+        a.into_std()
+    }
+}
+
+/// A view borrows only as a Rust array of its own length.
+#[subcrate(
+    ::entype,
+    should_error = "E0080",
+    should_error = "the view's length is not the Rust array's"
+)]
+mod fail_as_std_of_another_length {
+    use entype::algebra::U3;
+    use entype::array::View;
+
+    pub fn f(v: &View<U3, i32>) -> Result<&[i32; 4], &[i32]> {
+        v.as_std()
+    }
+}

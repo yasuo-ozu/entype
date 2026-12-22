@@ -588,9 +588,32 @@ fn assert_same_len<T>(a: &[T], b: &[T]) {
 // How a number stores an array's elements
 // ---------------------------------------------------------------------------
 
+/// Static storage read out as the Rust array it is laid out as.
+///
+/// # Safety
+///
+/// `S` is laid out as `[T; N]`: see [`StaticCells`].
+#[cfg(feature = "alloc")]
+#[allow(unsafe_code)]
+#[inline(always)]
+unsafe fn into_rust_array<S, T, const N: usize>(storage: S) -> [T; N] {
+    let storage = core::mem::ManuallyDrop::new(storage);
+    // SAFETY: the caller's promise. The storage is read once, and not dropped.
+    unsafe { core::ptr::read((&*storage as *const S).cast::<[T; N]>()) }
+}
+
 impl crate::sealed::Backing for Z {
     type Repr<T> = Empty<T>;
     type Elements<T> = Empty<T>;
+
+    #[cfg(feature = "alloc")]
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    unsafe fn repr_into_std<T, const N: usize>(storage: Empty<T>) -> Result<[T; N], Box<[T]>> {
+        // SAFETY: `N` is zero, the caller's promise, and `Empty` is laid out
+        // as `[T; 0]`.
+        Ok(unsafe { into_rust_array(storage) })
+    }
 
     fn repr_from_fn<T>(self, _: impl FnMut(usize) -> T) -> Empty<T> {
         Empty([])
@@ -708,6 +731,17 @@ macro_rules! digit_lengths {
         impl<N: Static> crate::sealed::Backing for $digit<N> {
             type Repr<T> = snocs!(Halves<Halves<Halves<N::Repr<T>>>>; $($extra)*);
             type Elements<T> = Self::Repr<T>;
+
+            #[cfg(feature = "alloc")]
+            #[allow(unsafe_code)]
+            #[inline(always)]
+            unsafe fn repr_into_std<T, const LEN: usize>(
+                storage: Self::Repr<T>,
+            ) -> Result<[T; LEN], Box<[T]>> {
+                // SAFETY: `LEN` is this number, the caller's promise, and the
+                // storage is laid out as `[T; LEN]`.
+                Ok(unsafe { into_rust_array(storage) })
+            }
 
             #[inline(always)]
             fn repr_as_elements<T>(storage: &Self::Repr<T>) -> &crate::sealed::Elements<Self, T> {

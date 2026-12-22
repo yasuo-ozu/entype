@@ -729,6 +729,49 @@ fn join_two_rust_arrays(a: [u32; 3], b: [u32; 5]) -> Array<U8, u32> {
     (a, b).into_fixed_iter().collect()
 }
 
+/// A static `Array` into a Rust array of its length: the elements move as
+/// they are.
+fn into_a_rust_array(a: Array<U4, u32>) -> Result<[u32; 4], Box<[u32]>> {
+    a.into_std()
+}
+
+/// A static view borrowed as a Rust array, shared and mutably: the same
+/// pointer.
+fn as_a_rust_array(r: &View<U4, u32>) -> Result<&[u32; 4], &[u32]> {
+    r.as_std()
+}
+
+fn as_a_mutable_rust_array(r: &mut View<U4, u32>) -> Result<&mut [u32; 4], &mut [u32]> {
+    r.as_std_mut()
+}
+
+/// A labeled `Array` gives its boxed slice as it is: no check of its length,
+/// and no call to free or copy the box.
+fn into_the_boxed_slice<Cx: Context>(a: Array<Rows<Cx>, u32>) -> Result<[u32; 4], Box<[u32]>> {
+    a.into_std()
+}
+
+/// A labeled view gives its slice: no check either.
+fn as_the_slice<Cx: Context>(r: &View<Rows<Cx>, u32>) -> Result<&[u32; 4], &[u32]> {
+    r.as_std()
+}
+
+#[test]
+fn to_std_costs_nothing() {
+    assert_ir!(
+        no_panic & calls.len().eq(0) & branches.len().eq(0) & basic_blocks.len().eq(1),
+        into_a_rust_array,
+        as_a_rust_array,
+        as_a_mutable_rust_array,
+        into_the_boxed_slice::<Grid>,
+        as_the_slice::<Grid>
+    );
+    let mut a: Array<U4, u32> = [1, 2, 3, 4].into();
+    assert_eq!(into_a_rust_array(a), Ok([1, 2, 3, 4]));
+    assert_eq!(as_a_rust_array(&a), Ok(&[1, 2, 3, 4]));
+    assert_eq!(as_a_mutable_rust_array(&mut a), Ok(&mut [1, 2, 3, 4]));
+}
+
 #[test]
 fn rust_arrays_and_pairs_cost_nothing() {
     assert_ir!(

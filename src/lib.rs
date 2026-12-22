@@ -212,6 +212,19 @@ mod sealed {
             let _ = storage;
         }
 
+        /// The storage as std holds it, as it is: for a static number, `Ok`
+        /// with the Rust array of its elements, laid out as the storage is;
+        /// for a labeled number, `Err` with the boxed slice the storage is.
+        ///
+        /// # Safety
+        ///
+        /// For a static number, `N` is its value.
+        #[cfg(feature = "alloc")]
+        #[allow(unsafe_code)]
+        unsafe fn repr_into_std<T, const N: usize>(
+            storage: Self::Repr<T>,
+        ) -> Result<[T; N], alloc::boxed::Box<[T]>>;
+
         /// Moves the elements of `cells` into storage of this length, in
         /// order. `cells` must hold exactly `value()` elements.
         ///

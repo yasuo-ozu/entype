@@ -561,3 +561,42 @@ fn into_iter_drops_each_element_once() {
     let units: Array<U3, ()> = [(), (), ()].into();
     assert_eq!(units.into_fixed_iter().into_iter().count(), 3);
 }
+
+#[test]
+#[entype]
+fn into_std_gives_a_rust_array_or_the_boxed_slice() {
+    // A static length: the Rust array, as it is.
+    let a: Array<U3, u32> = [1, 2, 3].into();
+    assert_eq!(a.into_std(), Ok([1, 2, 3]));
+    let words: Array<U2, String> = [String::from("a"), String::from("b")].into();
+    assert_eq!(words.into_std(), Ok([String::from("a"), String::from("b")]));
+
+    // Each element is moved, not dropped, and then dropped once.
+    let dropped = core::cell::Cell::new(0);
+    let c: Array<U3, Drops<'_>> = range(Z, U3).map(|_| Drops(&dropped)).collect();
+    let moved = c.into_std::<3>();
+    assert_eq!(dropped.get(), 0);
+    drop(moved);
+    assert_eq!(dropped.get(), 3);
+
+    // A labeled length: the boxed slice it holds, even when it is `N` long.
+    let n = entype!(3);
+    let b: Array<_, u32> = range(Z, n).map(|i| i as u32).collect();
+    assert_eq!(b.into_std::<3>(), Err(Box::from([0, 1, 2])));
+}
+
+#[test]
+#[entype]
+fn as_std_borrows_a_rust_array_or_the_slice() {
+    let mut a: Array<U4, u32> = [1, 2, 3, 4].into();
+    assert_eq!(a.as_std(), Ok(&[1, 2, 3, 4]));
+    a.as_std_mut::<4>().expect("a static length")[0] = 9;
+    assert_eq!(a.get(U1..).as_std(), Ok(&[2, 3, 4]));
+    assert_eq!(*a, [9, 2, 3, 4]);
+
+    let n = entype!(2);
+    let mut b: Array<_, u32> = range(Z, n).map(|i| i as u32).collect();
+    assert_eq!(b.as_std::<2>(), Err(&[0, 1][..]));
+    b.as_std_mut::<2>().expect_err("a labeled length")[1] = 7;
+    assert_eq!(*b, [0, 7]);
+}

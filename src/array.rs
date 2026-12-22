@@ -73,6 +73,10 @@ pub use view::{ArrayIndex, FixedIter, FixedIterMut, Iter, IterMut, Span, View, s
 
 /// A sequence of exactly `D` elements of `T`.
 ///
+/// It has the memory representation of std's: that of `[T; N]` for a static
+/// `D`, and that of `Box<[T]>` for a labeled one. Your `unsafe` code may rely
+/// on this.
+///
 /// `Array` does not implement `FromIterator`, because an iterator may have the
 /// wrong length. To build one from an iterator, do one of these:
 ///
@@ -105,6 +109,7 @@ pub use view::{ArrayIndex, FixedIter, FixedIterMut, Iter, IterMut, Span, View, s
 /// With the `serde` feature, an array serializes as a plain sequence. It
 /// deserializes only with a static `D`, and it rejects a sequence of the wrong
 /// length.
+#[repr(transparent)]
 pub struct Array<D: Nat, T> {
     // The number is not stored beside this: `dim` reads it back, so a
     // run-time length is kept once, in the boxed slice.
@@ -272,6 +277,29 @@ impl<D: Nat, T> Array<D, T> {
         // SAFETY: as above.
         let tail = Array::build(dim - i, |_| unsafe { items.next_unchecked() });
         (head, tail)
+    }
+
+    /// The elements as std holds them, with no check at run time. For a
+    /// static `D`, `Ok` with the Rust array, laid out as this array is; `N`
+    /// must be the length, and a check when the code is built makes sure. For
+    /// a labeled `D`, `Err` with the boxed slice this array holds.
+    ///
+    /// It costs nothing beyond the move: for a static `D`, it compiles to the
+    /// same code as moving a `[T; N]`, and for a labeled `D`, the box moves
+    /// out as it is.
+    // `tests/zero_cost.rs` checks it is one block, with no branch or call.
+    #[cfg(feature = "alloc")]
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn into_std<const N: usize>(self) -> Result<[T; N], alloc::boxed::Box<[T]>> {
+        const {
+            assert!(
+                view::same_length::<D, N>(),
+                "the `Array`'s length is not the Rust array's"
+            )
+        }
+        // SAFETY: for a static length, `N` is its value, checked above.
+        unsafe { D::repr_into_std(self.storage) }
     }
 }
 

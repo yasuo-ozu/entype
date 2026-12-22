@@ -480,6 +480,12 @@ impl<C, T2: Form> crate::sealed::Backing for Poly<C, T2> {
     type Repr<T> = Box<[T]>;
     type Elements<T> = [T];
 
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    unsafe fn repr_into_std<T, const N: usize>(storage: Box<[T]>) -> Result<[T; N], Box<[T]>> {
+        Err(storage)
+    }
+
     fn repr_from_fn<T>(self, f: impl FnMut(usize) -> T) -> Box<[T]> {
         (0..self.value()).map(f).collect()
     }

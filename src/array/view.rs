@@ -20,9 +20,10 @@ use crate::sealed::Elements;
 /// what [`get`](Self::get) gives for a part. It is borrowed as `&View<D, T>`,
 /// as a slice is borrowed as `&[T]`.
 ///
-/// For a static `D` it is sized, laid out as `[T; D]`, and a `&View` is one
-/// pointer. For a labeled `D` it is unsized, laid out as `[T]`, and a `&View`
-/// is a pointer and the length, the value of `D`.
+/// It has the memory representation of std's. For a static `D` it is sized,
+/// as `[T; D]` is, and a `&View` is as a `&[T; D]`: one pointer. For a labeled
+/// `D` it is unsized, as `[T]` is, and a `&View` is as a `&[T]`: a pointer and
+/// the length, the value of `D`. Your `unsafe` code may rely on this.
 ///
 /// It derefs to a slice, takes evidence with `[]`, and [`get`](Self::get)
 /// takes evidence or a part.
@@ -239,6 +240,57 @@ impl<D: Nat, T> View<D, T> {
     #[inline(always)]
     pub fn as_mut_slice(&mut self) -> &mut [T] {
         D::elements_as_mut_slice(&mut self.elements)
+    }
+
+    /// The elements as std borrows them, with no check at run time. For a
+    /// static `D`, `Ok` with the Rust array, laid out as this view is; `N`
+    /// must be the length, and a check when the code is built makes sure. For
+    /// a labeled `D`, `Err` with the slice.
+    ///
+    /// It costs nothing: it gives the same pointer, as another type.
+    // `tests/zero_cost.rs` checks it is one block, with no branch or call.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn as_std<const N: usize>(&self) -> Result<&[T; N], &[T]> {
+        const {
+            assert!(
+                same_length::<D, N>(),
+                "the view's length is not the Rust array's"
+            )
+        }
+        if D::STATIC.is_none() {
+            return Err(self.as_slice());
+        }
+        // SAFETY: a static length is `N`, checked above, so the elements are
+        // laid out as `[T; N]`.
+        Ok(unsafe { &*self.as_slice().as_ptr().cast::<[T; N]>() })
+    }
+
+    /// The elements as std borrows them mutably. See [`as_std`](Self::as_std).
+    /// It costs nothing either.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn as_std_mut<const N: usize>(&mut self) -> Result<&mut [T; N], &mut [T]> {
+        const {
+            assert!(
+                same_length::<D, N>(),
+                "the view's length is not the Rust array's"
+            )
+        }
+        if D::STATIC.is_none() {
+            return Err(self.as_mut_slice());
+        }
+        // SAFETY: as for `as_std`, through a unique borrow.
+        Ok(unsafe { &mut *self.as_mut_slice().as_mut_ptr().cast::<[T; N]>() })
+    }
+}
+
+/// Whether `D` is `N`, when its type fixes it. A labeled length passes: its
+/// value is not known when the code is built.
+pub(crate) const fn same_length<D: Nat, const N: usize>() -> bool {
+    match D::STATIC {
+        Some(len) => len == N,
+        None => true,
     }
 }
 

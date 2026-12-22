@@ -772,7 +772,9 @@ unsafe impl<I: DoubleEndedFixedIterator + ?Sized> DoubleEndedFixedIterator
 /// into an [`Iterator`].
 ///
 /// Every `FixedIterator` implements it and turns into itself. The count of the
-/// iterator it gives is in its type, as [`COUNT`](Self::COUNT).
+/// iterator it gives is in its type, as [`COUNT`](Self::COUNT). Rust arrays up
+/// to 1024 long and references to them count with the static number of their
+/// length, and a pair `(a, b)` gives the items of `a`, then those of `b`.
 ///
 /// This trait is safe to implement. The `FixedIterator` that
 /// [`into_fixed_iter`](Self::into_fixed_iter) returns makes the promises.
@@ -796,6 +798,24 @@ impl<I: FixedIterator> IntoFixedIterator for I {
     #[inline(always)]
     fn into_fixed_iter(self) -> I {
         self
+    }
+}
+
+/// The items of the first, then those of the second, as
+/// [`chain`](FixedIterator::chain) gives them. The count is the sum.
+impl<A, B> IntoFixedIterator for (A, B)
+where
+    A: IntoFixedIterator,
+    B: IntoFixedIterator<Item = A::Item>,
+    A::COUNT: NatAdd<B::COUNT>,
+{
+    type Item = A::Item;
+    type COUNT = Sum<A::COUNT, B::COUNT>;
+    type IntoFixedIter = Chain<A::IntoFixedIter, B::IntoFixedIter>;
+
+    #[inline(always)]
+    fn into_fixed_iter(self) -> Self::IntoFixedIter {
+        self.0.into_fixed_iter().chain(self.1)
     }
 }
 

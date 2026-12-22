@@ -793,3 +793,50 @@ fn results_collect_into_any_collection_of_a_labeled_count() {
         .collect();
     assert_eq!(err, Err("3".to_owned()));
 }
+
+#[test]
+fn a_rust_array_counts_with_the_static_number_of_its_length() {
+    same_type([1u32, 2, 3].into_fixed_iter().count(), U3::default());
+    same_type([0u8; 0].into_fixed_iter().count(), U0::default());
+    same_type(
+        [0u8; 1024].into_fixed_iter().count(),
+        <entype::nat::Static!(1024)>::default(),
+    );
+
+    let doubled: Array<U3, u32> = [1u32, 2, 3].into_fixed_iter().map(|x| x * 2).collect();
+    assert_eq!(*doubled, [2, 4, 6]);
+    let pairs: Array<U2, (u8, char)> = [1u8, 2].into_fixed_iter().zip_exact(['x', 'y']).collect();
+    assert_eq!(*pairs, [(1, 'x'), (2, 'y')]);
+
+    // By reference, and mutably.
+    let mut words = [String::from("a"), String::from("bc")];
+    let lengths: Array<U2, usize> = (&words).into_fixed_iter().map(|w| w.len()).collect();
+    assert_eq!(*lengths, [1, 2]);
+    for w in (&mut words).into_fixed_iter() {
+        w.push('!');
+    }
+    assert_eq!(words, ["a!", "bc!"]);
+
+    // Moved out, the rest dropped with the iterator.
+    let mut moved = Counted::new(words.into_fixed_iter());
+    assert_eq!(moved.next(), Some(String::from("a!")));
+    drop(moved);
+}
+
+#[test]
+#[entype]
+fn a_pair_gives_the_items_of_one_then_of_the_other() {
+    let joined: Array<U5, u32> = ([1u32, 2], [3u32, 4, 5]).into_fixed_iter().collect();
+    assert_eq!(*joined, [1, 2, 3, 4, 5]);
+
+    // An array and a labeled range: the count is the sum, by type.
+    let n = entype!(3);
+    let a: Array<U2, usize> = [10, 20].into();
+    let both: Array<_, usize> = (a, range(Z, n)).into_fixed_iter().collect();
+    same_type(both.dim(), U2 + n);
+    assert_eq!(*both, [10, 20, 0, 1, 2]);
+
+    // From the back too.
+    let back: Array<U4, u32> = ([1u32, 2], [3u32, 4]).into_fixed_iter().rev().collect();
+    assert_eq!(*back, [4, 3, 2, 1]);
+}

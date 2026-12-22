@@ -300,6 +300,26 @@ pub unsafe trait Static:
     type Zeros<L: Form>: Form;
 }
 
+/// The length `N` of a Rust array, as a type: [`ToStatic`] turns it into the
+/// static number of that value. A Rust array counts with that number as a
+/// [`FixedIterator`](crate::iter::FixedIterator).
+pub struct Const<const N: usize>;
+
+/// The static number whose value is `N`, for a [`Const<N>`]. It is defined for
+/// `N` up to 1024, as in typenum.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no static number",
+    label = "longer than 1024",
+    note = "Rust arrays up to 1024 long have a static number; for a longer one, use `Array` with `Static!`"
+)]
+pub trait ToStatic {
+    /// The static number.
+    type Output: Static;
+}
+
+// `impl ToStatic for Const<N>` for each `N` up to 1024, from `build.rs`.
+include!(concat!(env!("OUT_DIR"), "/const_numbers.rs"));
+
 mod value {
     use super::Static;
     use core::marker::PhantomData;

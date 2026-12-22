@@ -18,7 +18,7 @@
 use entype::algebra::*;
 use entype::array::{Array, Iter, View, span};
 use entype::entype;
-use entype::iter::{FixedIterator, IntoFixedIterator, indices, once, range, repeat};
+use entype::iter::{Counted, FixedIterator, IntoFixedIterator, indices, once, range, repeat};
 use entype::matrix::Matrix;
 use entype::nat::__private::Dynamic;
 use entype::nat::Nat;
@@ -698,6 +698,58 @@ fn a_step_of_a_view_iterator_cannot_panic() {
         no_panic & calls.len().eq(0) & allocas.len().eq(0),
         next_of_a_static_view,
         next_back_of_a_run_time_length::<Grid>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Rust arrays and pairs as fixed iterators
+// ---------------------------------------------------------------------------
+
+/// A Rust array moved out: it becomes an `Array` by a cast, and the loop over
+/// its static length unrolls.
+fn sum_of_a_rust_array(a: [u32; 8]) -> u32 {
+    Counted::new(a.into_fixed_iter()).fold(0u32, |s, x| s.wrapping_add(x))
+}
+
+/// The same, by reference.
+fn sum_of_a_borrowed_rust_array(a: &[u32; 8]) -> u32 {
+    Counted::new(a.into_fixed_iter()).fold(0u32, |s, x| s.wrapping_add(*x))
+}
+
+/// The same, by mutable reference.
+fn double_a_rust_array(a: &mut [u32; 8]) {
+    for x in Counted::new(a.into_fixed_iter()) {
+        *x = x.wrapping_mul(2);
+    }
+}
+
+/// A pair of Rust arrays, one after the other, into an `Array` of the sum of
+/// their lengths.
+fn join_two_rust_arrays(a: [u32; 3], b: [u32; 5]) -> Array<U8, u32> {
+    (a, b).into_fixed_iter().collect()
+}
+
+#[test]
+fn rust_arrays_and_pairs_cost_nothing() {
+    assert_ir!(
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        sum_of_a_rust_array,
+        sum_of_a_borrowed_rust_array,
+        double_a_rust_array,
+        join_two_rust_arrays
+    );
+    assert_eq!(sum_of_a_rust_array([1, 2, 3, 4, 5, 6, 7, 8]), 36);
+    assert_eq!(sum_of_a_borrowed_rust_array(&[1; 8]), 8);
+    let mut a = [1, 2, 3, 4, 5, 6, 7, 8];
+    double_a_rust_array(&mut a);
+    assert_eq!(a, [2, 4, 6, 8, 10, 12, 14, 16]);
+    assert_eq!(
+        *join_two_rust_arrays([1, 2, 3], [4, 5, 6, 7, 8]),
+        [1, 2, 3, 4, 5, 6, 7, 8]
     );
 }
 

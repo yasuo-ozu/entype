@@ -54,6 +54,7 @@ use crate::iter::FixedIterator as _;
 use crate::iter::IntoFixedIterator;
 use crate::nat::Nat;
 use crate::nat::Static;
+use crate::nat::{Const, ToStatic};
 use crate::proof::Within;
 
 mod storage;
@@ -601,6 +602,59 @@ impl<'a, D: Nat, T> IntoFixedIterator for &'a mut Array<D, T> {
     #[inline(always)]
     fn into_fixed_iter(self) -> Self::IntoFixedIter {
         (&mut **self).into_fixed_iter()
+    }
+}
+
+/// Moves the elements out, in index order, counted by the static number of
+/// the array's length. For lengths up to 1024: see [`ToStatic`].
+// Zero cost: the Rust array becomes an `Array` by a cast, as in `From`.
+impl<T, const N: usize> IntoFixedIterator for [T; N]
+where
+    Const<N>: ToStatic,
+{
+    type Item = T;
+    type COUNT = <Const<N> as ToStatic>::Output;
+    type IntoFixedIter = IntoIter<<Const<N> as ToStatic>::Output, T>;
+
+    #[inline(always)]
+    fn into_fixed_iter(self) -> Self::IntoFixedIter {
+        Array::<<Const<N> as ToStatic>::Output, T>::from(self).into_fixed_iter()
+    }
+}
+
+/// Iterates over the elements by reference, as a [`View`] of the same length
+/// does.
+impl<'a, T, const N: usize> IntoFixedIterator for &'a [T; N]
+where
+    Const<N>: ToStatic,
+{
+    type Item = &'a T;
+    type COUNT = <Const<N> as ToStatic>::Output;
+    type IntoFixedIter = FixedIter<'a, <Const<N> as ToStatic>::Output, T>;
+
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    fn into_fixed_iter(self) -> Self::IntoFixedIter {
+        // SAFETY: the array holds `N` elements, the value of the count.
+        unsafe { FixedIter::new(self, Default::default()) }
+    }
+}
+
+/// Iterates over the elements by mutable reference, as a [`View`] of the same
+/// length does.
+impl<'a, T, const N: usize> IntoFixedIterator for &'a mut [T; N]
+where
+    Const<N>: ToStatic,
+{
+    type Item = &'a mut T;
+    type COUNT = <Const<N> as ToStatic>::Output;
+    type IntoFixedIter = FixedIterMut<'a, <Const<N> as ToStatic>::Output, T>;
+
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    fn into_fixed_iter(self) -> Self::IntoFixedIter {
+        // SAFETY: as for `&[T; N]`.
+        unsafe { FixedIterMut::new(self, Default::default()) }
     }
 }
 

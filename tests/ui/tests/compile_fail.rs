@@ -3365,3 +3365,18 @@ mod fail_span_that_ends_before_it_starts {
         a.get(span(U3, U1)).len()
     }
 }
+
+/// A Rust array longer than 1024 has no static number, so it is not an
+/// `IntoFixedIterator`.
+#[subcrate(
+    ::entype,
+    should_error = "E0277",
+    should_error = "the trait bound `[u8; 1025]: IntoFixedIterator` is not satisfied"
+)]
+mod fail_a_rust_array_longer_than_1024 {
+    use entype::iter::IntoFixedIterator;
+
+    pub fn f() {
+        let _ = IntoFixedIterator::into_fixed_iter([0u8; 1025]);
+    }
+}

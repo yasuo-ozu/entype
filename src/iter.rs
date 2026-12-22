@@ -23,11 +23,15 @@
 //!
 //! - [`repeat`], [`repeat_with`], [`once`], [`empty`] and [`range`] work like
 //!   the functions of the same name in [`core::iter`].
+//! - [`successors`] is like [`core::iter::successors`], but never ends.
 //! - [`indices`] gives each index below a number, as a
 //!   [proof](crate::proof::InRange) that it is below that number.
 //! - [`indices_in`] is [`range`], with each number as a proof that it lies in
 //!   the range.
 //! - [`Fixed`] wraps an ordinary iterator and its count.
+//!
+//! An iterator that never ends, such as `repeat(x)`, has the count [`Inf`].
+//! [`take`](FixedIterator::take) gives it a number count.
 //!
 //! [`IntoFixedIterator`] is to `FixedIterator` what [`IntoIterator`] is to
 //! [`Iterator`]. These types implement it:
@@ -39,7 +43,8 @@
 //!   [`fixed_iter_mut`][array-fixed-iter-mut] do.
 //!
 //! Each type in this module that implements `IntoFixedIterator` also
-//! implements `IntoIterator`, through [`Counted`]. So `for` loops work.
+//! implements `IntoIterator` if its count is a number, through [`Counted`]. So
+//! `for` loops work.
 //!
 //! ```
 //! # #[cfg(all(feature = "alloc", feature = "macros"))] {
@@ -86,8 +91,8 @@
 #![cfg_attr(not(feature = "alloc"), doc = "[array-fixed-iter-mut]: crate::array")]
 
 use crate::algebra::{
-    D0, D1, D2, D3, D4, D5, D6, D7, Diff, Inc, Min, NatAdd, NatInc, NatMin, NatMul, NatSub, Prod,
-    Sum, U0, U1, Z,
+    D0, D1, D2, D3, D4, D5, D6, D7, Diff, Inc, Inf, Min, NatAdd, NatInc, NatMin, NatMul, NatSub,
+    Prod, Sum, U0, U1, Z,
 };
 #[cfg(feature = "alloc")]
 use crate::array::Array;
@@ -103,7 +108,7 @@ use core::marker::PhantomData;
 // over static arrays has no calls, branches, panics or stack slots.
 
 /// An iterator that yields exactly [`count`](Self::count) items. The count is
-/// a number of type [`COUNT`](Self::COUNT).
+/// a number of type [`COUNT`](Self::COUNT), or [`Inf`] if it never ends.
 ///
 /// # Safety
 ///
@@ -112,7 +117,7 @@ use core::marker::PhantomData;
 /// - `count` returns the same number every time.
 /// - None of the first `count().value()` calls to
 ///   [`next_unchecked`](Self::next_unchecked) runs out of items. Each call
-///   returns an item or panics.
+///   returns an item or panics. If the count is `Inf`, no call runs out.
 ///
 /// For a [`DoubleEndedFixedIterator`], the second promise covers the calls to
 /// `next_unchecked` and `next_back_unchecked` together.
@@ -127,7 +132,7 @@ pub unsafe trait FixedIterator {
     type Item;
 
     /// The type of the count.
-    type COUNT: Nat;
+    type COUNT: Count;
 
     /// Returns the count: the number of items in total. Calling
     /// `next_unchecked` does not change it.
@@ -135,7 +140,7 @@ pub unsafe trait FixedIterator {
 
     /// Returns `true` if the count is zero.
     fn is_empty(&self) -> bool {
-        self.count().value() == 0
+        self.count().finite() == Some(0)
     }
 
     /// Returns the next item.
@@ -161,16 +166,20 @@ pub unsafe trait FixedIterator {
     where
         Self: Sized,
         J: IntoFixedIterator,
-        Self::COUNT: NatMin<J::COUNT>,
+        Self::COUNT: CountMin<J::COUNT>,
     {
         let other = other.into_fixed_iter();
-        let (a, b) = (self.count().value(), other.count().value());
-        let both = a.min(b);
+        // The items past the shorter count, which `next_back_unchecked` drops.
+        // Only two numbers can be double-ended there, so `Inf` needs none.
+        let (a_extra, b_extra) = match (self.count().finite(), other.count().finite()) {
+            (Some(a), Some(b)) => (a - a.min(b), b - a.min(b)),
+            _ => (0, 0),
+        };
         Zip {
             a: self,
             b: other,
-            a_extra: a - both,
-            b_extra: b - both,
+            a_extra,
+            b_extra,
         }
     }
 
@@ -191,17 +200,18 @@ pub unsafe trait FixedIterator {
     }
 
     /// Yields the items of `self`, then those of `other`. The count is the sum
-    /// of the two counts.
+    /// of the two counts. `self` must end.
     fn chain<J>(self, other: J) -> Chain<Self, J::IntoFixedIter>
     where
         Self: Sized,
         J: IntoFixedIterator<Item = Self::Item>,
-        Self::COUNT: NatAdd<J::COUNT>,
+        Self::COUNT: CountAdd<J::COUNT>,
     {
         let other = other.into_fixed_iter();
         Chain {
             a_left: self.count().value(),
-            b_left: other.count().value(),
+            // Only a number can be double-ended there, so `Inf` needs none.
+            b_left: other.count().finite().unwrap_or(0),
             a: self,
             b: other,
         }
@@ -228,7 +238,7 @@ pub unsafe trait FixedIterator {
     ///
     /// // 3 items, each turned into 2: `3 * 2` is `6` by type.
     /// let a: Array<U6, usize> =
-    ///     range(U0::default(), U3::default()).flat_map(|i| repeat(i, U2::default())).collect();
+    ///     range(U0::default(), U3::default()).flat_map(|i| repeat(i).take(U2::default())).collect();
     /// assert_eq!(a.iter().copied().collect::<Vec<_>>(), [0, 0, 1, 1, 2, 2]);
     /// # }
     /// ```
@@ -310,7 +320,8 @@ pub unsafe trait FixedIterator {
     {
         Enumerate {
             front: 0,
-            back: self.count().value(),
+            // Only a number can be double-ended there, so `Inf` needs none.
+            back: self.count().finite().unwrap_or(0),
             iter: self,
         }
     }
@@ -344,6 +355,7 @@ pub unsafe trait FixedIterator {
     fn indexed(self) -> Indexed<Self, Self::COUNT>
     where
         Self: Sized,
+        Self::COUNT: Nat,
     {
         Indexed {
             indices: indices(self.count()),
@@ -435,14 +447,15 @@ pub unsafe trait FixedIterator {
     fn take<P>(self, n: P) -> Take<Self, P::N>
     where
         Self: Sized,
-        Self::COUNT: NatInc,
-        P: Within<U0, Inc<Self::COUNT>>,
+        Self::COUNT: CountInc,
+        P: Within<U0, <Self::COUNT as CountInc>::Out>,
         P::N: Nat,
     {
         let n = n.n();
         Take {
-            // The evidence shows `n <= count`.
-            extra: self.count().value() - n.value(),
+            // The evidence shows `n <= count`. The items past `n` of an
+            // iterator that never ends are never dropped, so `Inf` needs none.
+            extra: self.count().finite().map_or(0, |count| count - n.value()),
             iter: self,
             n,
         }
@@ -484,17 +497,17 @@ pub unsafe trait FixedIterator {
     /// skip_a_sum();
     /// # }
     /// ```
-    fn skip<P>(self, n: P) -> Skip<Self, Diff<Self::COUNT, P::N>>
+    fn skip<P>(self, n: P) -> Skip<Self, <Self::COUNT as CountSub<P::N>>::Out>
     where
         Self: Sized,
-        Self::COUNT: NatInc + NatSub<P::N>,
-        P: Within<U0, Inc<Self::COUNT>>,
+        Self::COUNT: CountInc + CountSub<P::N>,
+        P: Within<U0, <Self::COUNT as CountInc>::Out>,
         P::N: Nat,
     {
         let n = n.n();
         Skip {
             to_skip: n.value(),
-            count: self.count() - n,
+            count: self.count().count_sub(n),
             iter: self,
         }
     }
@@ -532,6 +545,7 @@ pub unsafe trait FixedIterator {
     fn position<F>(mut self, mut pred: F) -> Option<InRange<U0, usize, Self::COUNT>>
     where
         Self: Sized,
+        Self::COUNT: Nat,
         F: FnMut(Self::Item) -> bool,
     {
         let count = self.count();
@@ -573,6 +587,7 @@ pub unsafe trait FixedIterator {
     fn collect<C>(self) -> C
     where
         Self: Sized,
+        Self::COUNT: Nat,
         C: FromFixedIterator<Self::Item, Self::COUNT>,
     {
         C::from_fixed_iter(self)
@@ -650,7 +665,7 @@ pub unsafe trait FixedIterator {
     fn collect_flatten<Out>(self) -> Out
     where
         Self: Sized,
-        Self::Item: IntoFixedIterator,
+        Self::Item: IntoFixedIterator<COUNT: Nat>,
         Self::COUNT: NatMul<<Self::Item as IntoFixedIterator>::COUNT>,
         Out: FromFixedIterator<
                 <Self::Item as IntoFixedIterator>::Item,
@@ -696,8 +711,8 @@ struct Flattened<O, J, N> {
 #[allow(unsafe_code)]
 unsafe impl<O, N> FixedIterator for Flattened<O, <O::Item as IntoFixedIterator>::IntoFixedIter, N>
 where
-    O: FixedIterator,
-    O::Item: IntoFixedIterator,
+    O: FixedIterator<COUNT: Nat>,
+    O::Item: IntoFixedIterator<COUNT: Nat>,
     N: Nat,
 {
     type Item = <O::Item as IntoFixedIterator>::Item;
@@ -775,6 +790,145 @@ unsafe impl<I: DoubleEndedFixedIterator + ?Sized> DoubleEndedFixedIterator
     }
 }
 
+// ---------------------------------------------------------------------------
+// Counts: a number, or `Inf`
+// ---------------------------------------------------------------------------
+
+/// The count of a [`FixedIterator`]: a number, or [`Inf`].
+pub trait Count: Copy + crate::sealed::CountSeal {
+    /// The number of items, or `None` for `Inf`.
+    #[doc(hidden)]
+    fn finite(self) -> Option<usize>;
+}
+
+impl<N: Nat> Count for N {
+    #[inline(always)]
+    fn finite(self) -> Option<usize> {
+        Some(self.value())
+    }
+}
+
+impl Count for Inf {
+    #[inline(always)]
+    fn finite(self) -> Option<usize> {
+        None
+    }
+}
+
+/// The smaller of two counts, for [`zip`](FixedIterator::zip).
+pub trait CountMin<B: Count>: Count {
+    /// The smaller count.
+    type Out: Count;
+
+    /// Returns the smaller count.
+    #[doc(hidden)]
+    fn count_min(self, b: B) -> Self::Out;
+}
+
+impl<A: NatMin<B>, B: Nat> CountMin<B> for A {
+    type Out = Min<A, B>;
+
+    #[inline(always)]
+    fn count_min(self, b: B) -> Min<A, B> {
+        NatMin::min(self, b)
+    }
+}
+
+impl<A: Nat> CountMin<Inf> for A {
+    type Out = A;
+
+    #[inline(always)]
+    fn count_min(self, _: Inf) -> A {
+        self
+    }
+}
+
+impl<B: Count> CountMin<B> for Inf {
+    type Out = B;
+
+    #[inline(always)]
+    fn count_min(self, b: B) -> B {
+        b
+    }
+}
+
+/// The sum of two counts, for [`chain`](FixedIterator::chain). The left one
+/// must be a number.
+#[diagnostic::on_unimplemented(
+    message = "cannot chain an iterator after one of count `{Self}`",
+    label = "`{Self}` is not a number",
+    note = "the iterator on the left must end: its count must be a number, not `Inf`"
+)]
+pub trait CountAdd<B: Count>: Nat {
+    /// The sum.
+    type Out: Count;
+
+    /// Returns the sum.
+    #[doc(hidden)]
+    fn count_add(self, b: B) -> Self::Out;
+}
+
+impl<A: NatAdd<B>, B: Nat> CountAdd<B> for A {
+    type Out = Sum<A, B>;
+
+    #[inline(always)]
+    fn count_add(self, b: B) -> Sum<A, B> {
+        self + b
+    }
+}
+
+impl<A: Nat> CountAdd<Inf> for A {
+    type Out = Inf;
+
+    #[inline(always)]
+    fn count_add(self, _: Inf) -> Inf {
+        Inf
+    }
+}
+
+/// A count less a number, for [`skip`](FixedIterator::skip).
+pub trait CountSub<N: Nat>: Count {
+    /// The count left.
+    type Out: Count;
+
+    /// Returns the count left.
+    #[doc(hidden)]
+    fn count_sub(self, n: N) -> Self::Out;
+}
+
+impl<A: NatSub<N>, N: Nat> CountSub<N> for A {
+    type Out = Diff<A, N>;
+
+    #[inline(always)]
+    fn count_sub(self, n: N) -> Diff<A, N> {
+        self - n
+    }
+}
+
+impl<N: Nat> CountSub<N> for Inf {
+    type Out = Inf;
+
+    #[inline(always)]
+    fn count_sub(self, _: N) -> Inf {
+        Inf
+    }
+}
+
+/// One more than a count, for [`take`](FixedIterator::take) and
+/// [`skip`](FixedIterator::skip).
+pub trait CountInc: Count {
+    /// One more than the count.
+    type Out;
+}
+
+impl<A: NatInc> CountInc for A {
+    type Out = Inc<A>;
+}
+
+impl CountInc for Inf {
+    type Out = Inf;
+}
+
 /// A value that turns into a [`FixedIterator`], as an [`IntoIterator`] turns
 /// into an [`Iterator`].
 ///
@@ -787,7 +941,7 @@ pub trait IntoFixedIterator: Sized {
     /// The type of the items.
     type Item;
     /// The type of the count.
-    type COUNT: Nat;
+    type COUNT: Count;
     /// The iterator this turns into.
     type IntoFixedIter: FixedIterator<Item = Self::Item, COUNT = Self::COUNT>;
 
@@ -909,7 +1063,10 @@ pub struct Counted<I> {
     left: usize,
 }
 
-impl<I: FixedIterator> Counted<I> {
+impl<I: FixedIterator> Counted<I>
+where
+    I::COUNT: Nat,
+{
     /// Wraps `iter`. `next_unchecked` must not have been called on `iter`
     /// yet.
     pub fn new(iter: I) -> Self {
@@ -967,7 +1124,7 @@ macro_rules! into_counted {
     ($(impl[$($gen:tt)*] $ty:ty;)*) => {$(
         impl<$($gen)*> IntoIterator for $ty
         where
-            $ty: IntoFixedIterator,
+            $ty: IntoFixedIterator<COUNT: Nat>,
         {
             type Item = <$ty as IntoFixedIterator>::Item;
             type IntoIter = Counted<<$ty as IntoFixedIterator>::IntoFixedIter>;
@@ -996,8 +1153,6 @@ into_counted! {
     impl[I, N] Take<I, N>;
     impl[I, N] Skip<I, N>;
     impl[I, J] Flatten<I, J>;
-    impl[T, N] Repeat<T, N>;
-    impl[F, N] RepeatWith<F, N>;
     impl[T] Once<T>;
     impl[T] Empty<T>;
     impl[N] Range<N>;
@@ -1077,7 +1232,7 @@ impl<I: FixedIterator, N: Nat> Rewritten<I, N> {
     /// `count` must hold the value of `iter.count()`.
     #[allow(unsafe_code)]
     pub(crate) unsafe fn new(iter: I, count: N) -> Self {
-        debug_assert_eq!(count.value(), iter.count().value());
+        debug_assert_eq!(Some(count.value()), iter.count().finite());
         Rewritten { iter, count }
     }
 }
@@ -1124,22 +1279,22 @@ pub struct Zip<A, B> {
     b_extra: usize,
 }
 
-// SAFETY: the count is the smaller of the two. Each call to `next_unchecked`
-// calls each side's `next_unchecked` once, so neither is called more than its
-// own count.
+// SAFETY: the count is the smaller of the two, or the one number if the other
+// is `Inf`. Each call to `next_unchecked` calls each side's `next_unchecked`
+// once, so neither is called more than its own count.
 #[allow(unsafe_code)]
 unsafe impl<A, B> FixedIterator for Zip<A, B>
 where
     A: FixedIterator,
     B: FixedIterator,
-    A::COUNT: NatMin<B::COUNT>,
+    A::COUNT: CountMin<B::COUNT>,
 {
     type Item = (A::Item, B::Item);
-    type COUNT = Min<A::COUNT, B::COUNT>;
+    type COUNT = <A::COUNT as CountMin<B::COUNT>>::Out;
 
     #[inline(always)]
     fn count(&self) -> Self::COUNT {
-        self.a.count().min(self.b.count())
+        self.a.count().count_min(self.b.count())
     }
 
     #[inline(always)]
@@ -1152,12 +1307,13 @@ where
 
 // SAFETY: before the first `next_back_unchecked`, the items past the shorter
 // count are dropped from the back of the longer side, so each side is called at
-// most its own count in all.
+// most its own count in all. Both counts are numbers, so `zip` worked out
+// how many items those are.
 #[allow(unsafe_code)]
 unsafe impl<A, B> DoubleEndedFixedIterator for Zip<A, B>
 where
     A: DoubleEndedFixedIterator,
-    B: DoubleEndedFixedIterator,
+    B: DoubleEndedFixedIterator<COUNT: Nat>,
     A::COUNT: NatMin<B::COUNT>,
 {
     #[inline(always)]
@@ -1234,21 +1390,23 @@ pub struct Chain<A, B> {
     b_left: usize,
 }
 
-// SAFETY: the count is `a`'s plus `b`'s. `a_left` and `b_left` count each
-// side's items left, and each call takes from a side that has one.
+// SAFETY: the count is `a`'s plus `b`'s, or `Inf` if `b` never ends. `a_left`
+// counts `a`'s items left, and each call takes from `a` while it has one, then
+// from `b`. `b_left` counts `b`'s items left when `b` ends; it only wraps when
+// `b` never ends, and then nothing reads it.
 #[allow(unsafe_code)]
 unsafe impl<A, B> FixedIterator for Chain<A, B>
 where
     A: FixedIterator,
     B: FixedIterator<Item = A::Item>,
-    A::COUNT: NatAdd<B::COUNT>,
+    A::COUNT: CountAdd<B::COUNT>,
 {
     type Item = A::Item;
-    type COUNT = Sum<A::COUNT, B::COUNT>;
+    type COUNT = <A::COUNT as CountAdd<B::COUNT>>::Out;
 
     #[inline(always)]
     fn count(&self) -> Self::COUNT {
-        self.a.count() + self.b.count()
+        self.a.count().count_add(self.b.count())
     }
 
     #[inline(always)]
@@ -1260,19 +1418,20 @@ where
                 self.a_left -= 1;
                 self.a.next_unchecked()
             } else {
-                self.b_left -= 1;
+                self.b_left = self.b_left.wrapping_sub(1);
                 self.b.next_unchecked()
             }
         }
     }
 }
 
-// SAFETY: as for `FixedIterator`, taking from `b`'s back first.
+// SAFETY: as for `FixedIterator`, taking from `b`'s back first. `b`'s count
+// is a number, so `b_left` counts its items left.
 #[allow(unsafe_code)]
 unsafe impl<A, B> DoubleEndedFixedIterator for Chain<A, B>
 where
     A: DoubleEndedFixedIterator,
-    B: DoubleEndedFixedIterator<Item = A::Item>,
+    B: DoubleEndedFixedIterator<Item = A::Item, COUNT: Nat>,
     A::COUNT: NatAdd<B::COUNT>,
 {
     #[inline(always)]
@@ -1455,9 +1614,10 @@ unsafe impl<I: FixedIterator> FixedIterator for Enumerate<I> {
     }
 }
 
-// SAFETY: as for `Map`, from the back.
+// SAFETY: as for `Map`, from the back. The count is a number, so `back` is
+// one past the index of the last item.
 #[allow(unsafe_code)]
-unsafe impl<I: DoubleEndedFixedIterator> DoubleEndedFixedIterator for Enumerate<I> {
+unsafe impl<I: DoubleEndedFixedIterator<COUNT: Nat>> DoubleEndedFixedIterator for Enumerate<I> {
     #[inline(always)]
     #[allow(unsafe_code)]
     unsafe fn next_back_unchecked(&mut self) -> Self::Item {
@@ -1626,10 +1786,11 @@ where
 
 // SAFETY: before the first `next_back_unchecked`, the items past the first `n`
 // are dropped from the back, so the inner iterator is called at most its count.
+// That count is a number, so `take` worked out how many items those are.
 #[allow(unsafe_code)]
 unsafe impl<I, N> DoubleEndedFixedIterator for Take<I, N>
 where
-    I: DoubleEndedFixedIterator,
+    I: DoubleEndedFixedIterator<COUNT: Nat>,
     N: Nat,
 {
     #[inline(always)]
@@ -1658,13 +1819,13 @@ pub struct Skip<I, R> {
 
 // SAFETY: `skip` was given evidence, through the sealed `Within`, that the
 // items skipped are at most the inner count, and `count` is the inner count
-// minus them. The first `next_unchecked` skips them, so the inner iterator is
-// called at most its count.
+// minus them, or `Inf` if the inner count is. The first `next_unchecked` skips
+// them, so the inner iterator is called at most its count.
 #[allow(unsafe_code)]
 unsafe impl<I, R> FixedIterator for Skip<I, R>
 where
     I: FixedIterator,
-    R: Nat,
+    R: Count,
 {
     type Item = I::Item;
     type COUNT = R;
@@ -1707,11 +1868,12 @@ where
 // ---------------------------------------------------------------------------
 // Sources: `repeat`, `once`, `empty` and `range`
 // ---------------------------------------------------------------------------
+//
+// These are not the types of `core::iter`: a type that is both an `Iterator`
+// and a `FixedIterator` has two `take`s, and a call to one does not compile.
 
-/// Yields `count` clones of `value`, as a [`FixedIterator`] of count `N`.
-///
-/// A `FixedIterator` ends, so unlike [`core::iter::repeat`], this takes a
-/// count. It is [`core::iter::repeat_n`] with the count in the type.
+/// Yields clones of `value` forever, as a [`FixedIterator`] of count [`Inf`],
+/// like [`core::iter::repeat`].
 ///
 /// ```
 /// # #[cfg(feature = "alloc")] {
@@ -1719,31 +1881,29 @@ where
 /// use entype::array::Array;
 /// use entype::iter::{repeat, FixedIterator};
 ///
-/// let a: Array<U3, char> = repeat('x', U3::default()).collect();
+/// let a: Array<U3, char> = repeat('x').take(U3::default()).collect();
 /// assert_eq!(a.iter().collect::<String>(), "xxx");
 /// # }
 /// ```
-pub fn repeat<T: Clone, N: Nat>(value: T, count: N) -> Repeat<T, N> {
-    Repeat { value, count }
+pub fn repeat<T: Clone>(value: T) -> Repeat<T> {
+    Repeat { value }
 }
 
 /// The [`FixedIterator`] that [`repeat`] returns.
 #[derive(Clone, Debug)]
-pub struct Repeat<T, N> {
+pub struct Repeat<T> {
     value: T,
-    count: N,
 }
 
 #[allow(unsafe_code)]
-// SAFETY: `count` is the field set once at construction, and every call yields
-// a clone, so none runs out.
-unsafe impl<T: Clone, N: Nat> FixedIterator for Repeat<T, N> {
+// SAFETY: every call yields a clone, so none runs out.
+unsafe impl<T: Clone> FixedIterator for Repeat<T> {
     type Item = T;
-    type COUNT = N;
+    type COUNT = Inf;
 
     #[inline(always)]
-    fn count(&self) -> N {
-        self.count
+    fn count(&self) -> Inf {
+        Inf
     }
 
     #[inline(always)]
@@ -1752,21 +1912,8 @@ unsafe impl<T: Clone, N: Nat> FixedIterator for Repeat<T, N> {
     }
 }
 
-#[allow(unsafe_code)]
-// SAFETY: as for the front.
-unsafe impl<T: Clone, N: Nat> DoubleEndedFixedIterator for Repeat<T, N> {
-    #[inline(always)]
-    unsafe fn next_back_unchecked(&mut self) -> T {
-        self.value.clone()
-    }
-}
-
-/// Yields `count` items, each from a new call to `f`, as a [`FixedIterator`]
-/// of count `N`.
-///
-/// Like [`repeat`], it takes a count, since a `FixedIterator` ends. Like
-/// [`core::iter::repeat_with`], it calls `f` once per item, in order. It
-/// yields items only from the front.
+/// Yields items forever, each from a new call to `f`, as a [`FixedIterator`]
+/// of count [`Inf`], like [`core::iter::repeat_with`].
 ///
 /// ```
 /// # #[cfg(feature = "alloc")] {
@@ -1775,51 +1922,96 @@ unsafe impl<T: Clone, N: Nat> DoubleEndedFixedIterator for Repeat<T, N> {
 /// use entype::iter::{repeat_with, FixedIterator};
 ///
 /// let mut power = 1;
-/// let a: Array<U4, u32> = repeat_with(
-///     || {
-///         power *= 2;
-///         power
-///     },
-///     U4::default(),
-/// )
+/// let a: Array<U4, u32> = repeat_with(|| {
+///     power *= 2;
+///     power
+/// })
+/// .take(U4::default())
 /// .collect();
 /// assert_eq!(a.iter().copied().collect::<Vec<_>>(), [2, 4, 8, 16]);
 /// # }
 /// ```
-pub fn repeat_with<T, F: FnMut() -> T, N: Nat>(f: F, count: N) -> RepeatWith<F, N> {
-    RepeatWith { f, count }
+pub fn repeat_with<T, F: FnMut() -> T>(f: F) -> RepeatWith<F> {
+    RepeatWith { f }
 }
 
 /// The [`FixedIterator`] that [`repeat_with`] returns.
 #[derive(Clone)]
-pub struct RepeatWith<F, N> {
+pub struct RepeatWith<F> {
     f: F,
-    count: N,
 }
 
-impl<F, N: core::fmt::Debug> core::fmt::Debug for RepeatWith<F, N> {
+impl<F> core::fmt::Debug for RepeatWith<F> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("RepeatWith")
-            .field("count", &self.count)
-            .finish_non_exhaustive()
+        f.debug_struct("RepeatWith").finish_non_exhaustive()
     }
 }
 
 #[allow(unsafe_code)]
-// SAFETY: `count` is the field set once at construction, and every call
-// yields what `f` returns, so none runs out.
-unsafe impl<T, F: FnMut() -> T, N: Nat> FixedIterator for RepeatWith<F, N> {
+// SAFETY: every call yields what `f` returns, so none runs out.
+unsafe impl<T, F: FnMut() -> T> FixedIterator for RepeatWith<F> {
     type Item = T;
-    type COUNT = N;
+    type COUNT = Inf;
 
     #[inline(always)]
-    fn count(&self) -> N {
-        self.count
+    fn count(&self) -> Inf {
+        Inf
     }
 
     #[inline(always)]
     unsafe fn next_unchecked(&mut self) -> T {
         (self.f)()
+    }
+}
+
+/// Yields `first`, then `succ` of it, and so on forever, as a
+/// [`FixedIterator`] of count [`Inf`]. Like [`core::iter::successors`], but
+/// `first` and what `succ` returns are items, not `Option`s.
+///
+/// ```
+/// # #[cfg(feature = "alloc")] {
+/// use entype::algebra::U4;
+/// use entype::array::Array;
+/// use entype::iter::{successors, FixedIterator};
+///
+/// let a: Array<U4, u32> = successors(1, |x| x * 3).take(U4::default()).collect();
+/// assert_eq!(a[..], [1, 3, 9, 27]);
+/// # }
+/// ```
+pub fn successors<T, F: FnMut(&T) -> T>(first: T, succ: F) -> Successors<T, F> {
+    Successors { next: first, succ }
+}
+
+/// The [`FixedIterator`] that [`successors`] returns.
+#[derive(Clone)]
+pub struct Successors<T, F> {
+    next: T,
+    succ: F,
+}
+
+impl<T: core::fmt::Debug, F> core::fmt::Debug for Successors<T, F> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Successors")
+            .field("next", &self.next)
+            .finish_non_exhaustive()
+    }
+}
+
+// SAFETY: every call returns an item, so it never runs out.
+#[allow(unsafe_code)]
+unsafe impl<T, F: FnMut(&T) -> T> FixedIterator for Successors<T, F> {
+    type Item = T;
+    type COUNT = Inf;
+
+    #[inline(always)]
+    fn count(&self) -> Inf {
+        Inf
+    }
+
+    #[inline(always)]
+    unsafe fn next_unchecked(&mut self) -> T {
+        let after = (self.succ)(&self.next);
+        core::mem::replace(&mut self.next, after)
     }
 }
 

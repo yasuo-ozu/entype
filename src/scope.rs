@@ -257,14 +257,10 @@
 // - In an IDE, it is rust-analyzer's default proc-macro protocol that gives no
 //   place.
 
-#[cfg(feature = "alloc")]
-use crate::algebra::NatMul;
 use crate::algebra::form::{CCons, CNil};
 use crate::algebra::{Inf, NatSubst, Subst, U1, Z};
 use crate::array::Array;
 use crate::iter::{FixedIterator, LabeledIter, Rewritten};
-#[cfg(feature = "alloc")]
-use crate::matrix::Matrix;
 use crate::nat::{Label, Nat};
 use crate::poly::Poly;
 use crate::proof::InRange;
@@ -718,7 +714,7 @@ pub fn if_equal<A: Nat, B: Label, R>(
 ///
 /// Its methods change a value whose type holds `B` into the same value, with
 /// `A` in place of `B` in its type, as [`Subst`] defines. They work on
-/// numbers, arrays, matrices, fixed iterators and [proofs](crate::proof).
+/// numbers, arrays, fixed iterators and [proofs](crate::proof).
 /// The values stay the same. Only the types change.
 ///
 /// This costs nothing at run time, with one exception: an array whose length
@@ -784,29 +780,6 @@ impl<B, A> Rewrite<'_, B, A> {
         let dim = self.number(array.dim());
         // SAFETY: `number` keeps the value, the array's length.
         unsafe { array.relength(dim) }
-    }
-
-    /// Returns `matrix` with `A` in place of `B` in the types of both its
-    /// dimensions.
-    #[cfg(feature = "alloc")]
-    #[allow(unsafe_code)]
-    pub fn matrix<R, C, T>(
-        &self,
-        matrix: Matrix<R, C, T>,
-    ) -> Matrix<Subst<R, B, A>, Subst<C, B, A>, T>
-    where
-        R: NatMul<C> + NatSubst<B, A>,
-        C: NatSubst<B, A>,
-        Subst<R, B, A>: NatMul<Subst<C, B, A>>,
-    {
-        if R::STATIC.is_some() && C::STATIC.is_some() {
-            // SAFETY: as in `array`, both dimensions are static numbers, which
-            // `Subst` leaves as they are.
-            return unsafe { same_type(matrix) };
-        }
-        let (rows, cols) = (self.number(matrix.rows()), self.number(matrix.cols()));
-        // SAFETY: `number` keeps the values, the matrix's counts.
-        unsafe { matrix.relength(rows, cols) }
     }
 
     /// Returns `proof` with `A` in place of `B` in the types of its five

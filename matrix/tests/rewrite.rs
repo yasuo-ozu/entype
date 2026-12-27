@@ -40,7 +40,7 @@ fn a_matrix_becomes_square() {
     let corner = if_equal(r, c, |rw| {
         let m = rw.matrix(m);
         let square = m.dot(&m);
-        let zero = 0.below(square.rows()).unwrap();
+        let zero = 0.below(square.nrows()).unwrap();
         *square.at(zero, zero)
     });
     // Row 0 is 0, 1, 2 and column 0 is 0, 3, 6.

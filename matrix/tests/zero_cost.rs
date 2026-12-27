@@ -213,7 +213,7 @@ fn the_functions_compute_what_they_claim() {
             RowMajor::from_fn_with(U2::default(), U3::default(), |r, c| (r * 3 + c) as u64);
         if_equal(rows, cols, |rw| {
             let m = cast_matrix(rw, m);
-            let one = 1.below(m.rows()).unwrap();
+            let one = 1.below(m.nrows()).unwrap();
             assert_eq!(*m.at(one, one), 3);
             assert_eq!(*cast_static_matrix(rw, fixed_m).at(U1, U2), 5);
         })

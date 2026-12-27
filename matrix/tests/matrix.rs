@@ -59,8 +59,8 @@ fn a_dynamic_shape_is_carried_symbolically() {
     let m = RowMajor::from_fn_with(rows, cols, |r, c| (r * 3 + c) as i32);
     assert_eq!(*m.at(ix(1, rows), ix(2, cols)), 5);
     // The shape is the pair of named numbers, not a forgotten pair of numbers.
-    same_type(m.rows(), rows);
-    same_type(m.cols(), cols);
+    same_type(m.nrows(), rows);
+    same_type(m.ncols(), cols);
 }
 
 #[test]
@@ -72,11 +72,11 @@ fn a_kronecker_square_keeps_its_shape() {
     let cols = entype!({ 2 });
     let m = RowMajor::from_fn_with(rows, cols, |r, c| (r + c) as i32);
     let k = m.kron(&m);
-    assert_eq!(k.rows().value(), 4);
-    assert_eq!(k.cols().value(), 4);
+    assert_eq!(k.nrows().value(), 4);
+    assert_eq!(k.ncols().value(), 4);
     // And it is the same shape as the product of the numbers, by type.
-    same_type(k.rows(), rows.nat_mul(rows));
-    same_type(k.cols(), cols.nat_mul(cols));
+    same_type(k.nrows(), rows.nat_mul(rows));
+    same_type(k.ncols(), cols.nat_mul(cols));
 }
 
 #[test]
@@ -112,8 +112,8 @@ fn a_shared_dimension_of_two_labels_is_checked_on_purpose() {
     // `rows` by `rows`.
     let right = RowMajor::from_fn_with(three, rows, |r, c| (r * 2 + c) as i32);
     let p = if_equal(cols, three, |rw| left.dot(&rw.matrix(right))).expect("3 == 3");
-    same_type(p.rows(), rows);
-    same_type(p.cols(), rows);
+    same_type(p.nrows(), rows);
+    same_type(p.ncols(), rows);
 }
 
 #[test]
@@ -126,8 +126,8 @@ fn a_named_shared_dimension_needs_no_check() {
     let left = RowMajor::from_fn_with(rows, inner, |r, c| (r * 3 + c) as i32);
     let right = RowMajor::from_fn_with(inner, rows, |r, c| (r * 2 + c) as i32);
     let p = left.dot(&right);
-    assert_eq!(p.rows().value(), 2);
-    assert_eq!(p.cols().value(), 2);
+    assert_eq!(p.nrows().value(), 2);
+    assert_eq!(p.ncols().value(), 2);
 }
 
 #[test]
@@ -136,8 +136,8 @@ fn shape_takes_rows_times_cols_items_row_by_row() {
     use entype::iter::{FixedIterator, range};
 
     let m = RowMajor::shape(U2::default(), U3::default(), range(Z, U6::default()));
-    same_type(m.rows(), U2::default());
-    same_type(m.cols(), U3::default());
+    same_type(m.nrows(), U2::default());
+    same_type(m.ncols(), U3::default());
     assert_eq!((*m.at(U0, U2), *m.at(U1, U0)), (2, 3));
 
     // With labeled numbers, the count of `rows * cols` items is their product.
@@ -173,9 +173,9 @@ fn new_takes_a_rust_array_of_rows() {
     // No rows, or no columns. With no rows, `[]` does not say how long a row
     // is, so the array's type is given.
     let none: RowMajor<U0, U3, i32> = RowMajor::new([] as [[i32; 3]; 0]);
-    assert_eq!((none.rows().value(), none.cols().value()), (0, 3));
+    assert_eq!((none.nrows().value(), none.ncols().value()), (0, 3));
     let empty_rows: RowMajor<U2, U0, i32> = RowMajor::new([[], []]);
-    assert_eq!(empty_rows.rows().value(), 2);
+    assert_eq!(empty_rows.nrows().value(), 2);
 }
 
 #[test]
@@ -193,8 +193,8 @@ fn from_diag_puts_the_smaller_count_of_items_on_the_diagonal() {
     // A labeled `n` by `n + 1` takes `n` items: the types show `n` is smaller.
     let n = entype!({ 3 });
     let m = RowMajor::from_diag(n, n.nat_add(U1::default()), range(Z, n).map(|i| i + 1));
-    assert_eq!((m.rows().value(), m.cols().value()), (3, 4));
-    let (r, c) = (m.rows(), m.cols());
+    assert_eq!((m.nrows().value(), m.ncols().value()), (3, 4));
+    let (r, c) = (m.nrows(), m.ncols());
     assert_eq!(
         (
             m[(ix(2, r), ix(2, c))],
@@ -215,7 +215,7 @@ fn map_keeps_the_shape() {
     let rows = entype!({ 2 });
     let cols = entype!({ 3 });
     let m = RowMajor::from_fn_with(rows, cols, |r, c| r * 3 + c).map(|x| x * 10);
-    same_type(m.rows(), rows);
+    same_type(m.nrows(), rows);
     assert_eq!(*m.at(ix(1, rows), ix(2, cols)), 50);
 }
 
@@ -263,9 +263,9 @@ fn reshape_keeps_the_cells_row_by_row() {
     let cols = entype!({ 3 });
     let m = RowMajor::from_fn_with(rows, cols, |r, c| r * 3 + c);
     let t = m.reshape(cols, rows);
-    same_type(t.rows(), cols);
-    same_type(t.cols(), rows);
-    let (r, c) = (t.rows(), t.cols());
+    same_type(t.nrows(), cols);
+    same_type(t.ncols(), rows);
+    let (r, c) = (t.nrows(), t.ncols());
     assert_eq!(
         (
             t[(ix(0, r), ix(1, c))],
@@ -344,7 +344,7 @@ fn a_product_works_in_generic_code() {
         let right = RowMajor::from_fn_with(inner, rows, |r, c| r * c);
         // The shared dimension is one number, so this cannot fail.
         let p = left.dot(&right);
-        p.rows().value()
+        p.nrows().value()
     }
 
     let total = {
@@ -383,7 +383,7 @@ fn a_boxed_build_that_panics_drops_what_it_wrote() {
 
 /// The shape of a matrix taken through `dyn`: `Matrix` is dyn-compatible.
 fn dims<R: Nat, C: Nat, T>(m: &dyn Matrix<Rows = R, Cols = C, Elem = T>) -> (usize, usize) {
-    (m.rows().value(), m.cols().value())
+    (m.nrows().value(), m.ncols().value())
 }
 
 #[test]
@@ -392,7 +392,7 @@ fn a_dyn_matrix_has_at_dot_and_kron() {
     let b: RowMajor<U3, U2, i32> = RowMajor::new([[0, 1], [2, 3], [4, 5]]);
     let da: &dyn Matrix<Rows = U2, Cols = U3, Elem = i32> = &a;
     let db: Box<dyn Matrix<Rows = U3, Cols = U2, Elem = i32>> = Box::new(b.clone());
-    same_type(da.rows(), U2::default());
+    same_type(da.nrows(), U2::default());
     assert_eq!((dims(da), dims(&*db)), ((2, 3), (3, 2)));
     assert_eq!((*da.at(U1, U2), *db.at(U2, U0)), (5, 4));
 
@@ -417,8 +417,8 @@ fn a_dyn_matrix_of_labeled_sizes_keeps_its_labels() {
     let b = RowMajor::from_fn_with(cols, rows, |r, c| (r * 2 + c) as i32);
     let da: &dyn Matrix<Rows = _, Cols = _, Elem = i32> = &a;
     let db: Box<dyn Matrix<Rows = _, Cols = _, Elem = i32> + '_> = Box::new(b.clone());
-    same_type(da.rows(), rows);
-    same_type(db.rows(), cols);
+    same_type(da.nrows(), rows);
+    same_type(db.nrows(), cols);
     assert_eq!((dims(da), dims(&*db)), ((2, 3), (3, 2)));
     assert_eq!(*da.at(ix(1, rows), ix(2, cols)), 5);
 
@@ -427,6 +427,6 @@ fn a_dyn_matrix_of_labeled_sizes_keeps_its_labels() {
     assert_eq!(da.dot(&b), p);
     assert_eq!(a.dot(&*db), p);
     let k = da.kron(&*db);
-    same_type(k.rows(), rows.nat_mul(cols));
+    same_type(k.nrows(), rows.nat_mul(cols));
     assert_eq!(k, a.kron(&b));
 }

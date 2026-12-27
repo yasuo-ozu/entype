@@ -359,12 +359,12 @@ where
     type Elem = T;
 
     #[inline(always)]
-    fn rows(&self) -> R {
+    fn nrows(&self) -> R {
         self.rows
     }
 
     #[inline(always)]
-    fn cols(&self) -> C {
+    fn ncols(&self) -> C {
         self.cols
     }
 

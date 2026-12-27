@@ -35,11 +35,11 @@ fn labeled(r: usize, c: usize) -> usize {
     let cols = entype!(c);
     let m = RowMajor::from_fn_with(rows, cols, |r, c| r + c);
     let t = RowMajor::from_fn_with(cols, rows, |r, c| r * c);
-    m.dot(&t).cols().value()
+    m.dot(&t).ncols().value()
 }
 assert_eq!(labeled(2, 3), 2);
 
 // `kron` multiplies the dimensions: 2×3 ⊗ 3×2 is 6×6.
 let k = a.kron(&b);
-assert_eq!((k.rows().value(), k.cols().value()), (6, 6));
+assert_eq!((k.nrows().value(), k.ncols().value()), (6, 6));
 ```

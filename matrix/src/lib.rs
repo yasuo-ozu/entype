@@ -40,8 +40,8 @@ use entype::proof::{Side, Within};
 ///
 /// An impl promises that [`at_unchecked`](Self::at_unchecked) returns a
 /// reference to an element for every `row` below the value of
-/// [`rows`](Self::rows) and every `column` below the value of
-/// [`cols`](Self::cols).
+/// [`nrows`](Self::nrows) and every `column` below the value of
+/// [`ncols`](Self::ncols).
 #[allow(unsafe_code)]
 pub unsafe trait Matrix {
     /// The type of the number of rows.
@@ -52,10 +52,10 @@ pub unsafe trait Matrix {
     type Elem;
 
     /// Returns the number of rows.
-    fn rows(&self) -> Self::Rows;
+    fn nrows(&self) -> Self::Rows;
 
     /// Returns the number of columns.
-    fn cols(&self) -> Self::Cols;
+    fn ncols(&self) -> Self::Cols;
 
     /// Returns the element at `(row, column)`, with no check.
     ///
@@ -119,8 +119,8 @@ pub trait MatrixExt: Matrix {
         Self::Rows: NatMul<M::Cols>,
         Self::Elem: Add<Output = Self::Elem> + Mul<Output = Self::Elem> + Default + Clone,
     {
-        let inner = self.cols().value();
-        RowMajor::from_fn_with(self.rows(), other.cols(), |row, column| {
+        let inner = self.ncols().value();
+        RowMajor::from_fn_with(self.nrows(), other.ncols(), |row, column| {
             (0..inner).fold(Self::Elem::default(), |acc, k| {
                 // SAFETY: `row` and `column` are below the rows of `self`
                 // and the columns of `other`, as `from_fn_with` gives
@@ -150,10 +150,10 @@ pub trait MatrixExt: Matrix {
         Prod<Self::Rows, M::Rows>: NatMul<Prod<Self::Cols, M::Cols>>,
         Self::Elem: Mul<Output = Self::Elem> + Clone,
     {
-        let (r2, c2) = (other.rows().value(), other.cols().value());
+        let (r2, c2) = (other.nrows().value(), other.ncols().value());
         RowMajor::from_fn_with(
-            self.rows() * other.rows(),
-            self.cols() * other.cols(),
+            self.nrows() * other.nrows(),
+            self.ncols() * other.ncols(),
             |row, column| {
                 // SAFETY: with no rows or no columns in `other` there are no
                 // cells, so this never runs: the divisions need no check.

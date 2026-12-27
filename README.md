@@ -1,5 +1,9 @@
 # entype
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/yasuo-ozu/entype/main/logo.png" alt="entype logo" width="320" />
+</p>
+
 [![crates.io](https://img.shields.io/crates/v/entype)](https://crates.io/crates/entype)
 [![docs.rs](https://img.shields.io/docsrs/entype)](https://docs.rs/entype)
 [![CI](https://github.com/yasuo-ozu/entype/actions/workflows/ci.yml/badge.svg)](https://github.com/yasuo-ozu/entype/actions/workflows/ci.yml)

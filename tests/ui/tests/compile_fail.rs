@@ -3371,6 +3371,39 @@ mod fail_matrix_index_a_column_out_of_range {
     }
 }
 
+/// Along the rows, both matrices need one number of columns by type: 3 and 2
+/// differ.
+#[subcrate(
+    ::entype,
+    ::entype_matrix,
+    should_error = "E0308",
+    should_error = "expected `RowMajor<_, D3<Z>, i32>`, found `RowMajor<D1<Z>, D2<Z>, i32>`"
+)]
+mod fail_concatenate_rows_of_unequal_widths {
+    use entype::algebra::{U1, U2, U3};
+    use entype_matrix::{RowMajor, axis};
+
+    pub fn f(a: RowMajor<U2, U3, i32>, b: RowMajor<U1, U2, i32>) {
+        let _ = a.concatenate(axis::Rows, b);
+    }
+}
+
+/// A row of a 2×3 matrix has 3 items, by type, and 2 are refused.
+#[subcrate(
+    ::entype,
+    ::entype_matrix,
+    should_error = "E0271",
+    should_error = "expected `D3<Z>`, found `D2<Z>`"
+)]
+mod fail_push_row_of_the_wrong_length {
+    use entype::algebra::{U2, U3};
+    use entype_matrix::RowMajor;
+
+    pub fn f(a: RowMajor<U2, U3, i32>) {
+        let _ = a.push_row([1, 2]);
+    }
+}
+
 /// A plain `usize` is no index of an array: it would need a check at run
 /// time. The note says how to make the evidence on purpose.
 #[subcrate(

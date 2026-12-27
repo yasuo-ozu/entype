@@ -1,10 +1,12 @@
-//! The cells of a [`RowMajor`](crate::RowMajor): building them in place, and
-//! moving them to another length type.
+//! The cells of a [`RowMajor`](crate::RowMajor): building them in place,
+//! moving them to another length type, finding them from a pointer, and
+//! transposing them in place.
 //!
 //! `entype` documents that an `Array<D, T>` has the memory representation of
 //! `[T; N]` for a static `D`, and that of `Box<[T]>` for a labeled one, and
 //! that unsafe code may rely on it. The code here does.
 
+use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 use entype::algebra::Z;
 use entype::array::Array;
@@ -90,4 +92,72 @@ pub(crate) unsafe fn relength<D: Nat, E: Nat, T>(cells: Array<D, T>) -> Array<E,
     // of length type `E` needs. `cells` is not dropped, so each element moves
     // once.
     unsafe { core::ptr::read((&*cells as *const Array<D, T>).cast::<Array<E, T>>()) }
+}
+
+/// A pointer to the first element of `*cells`, made with no reference to the
+/// array: a `&mut` to it would end the views of other blocks made before.
+///
+/// # Safety
+///
+/// `cells` points to an array, valid for reads.
+#[allow(unsafe_code)]
+#[inline(always)]
+pub(crate) unsafe fn first_mut<D: Nat, T>(cells: *mut Array<D, T>) -> *mut T {
+    if D::STATIC.is_some() {
+        // Laid out as `[T; D]`: the elements start where the array does.
+        cells.cast::<T>()
+    } else {
+        // SAFETY: laid out as a `Box<[T]>`, valid for reads by the caller's
+        // promise. Reading the box's pointer makes no reference.
+        unsafe { (&raw mut **cells.cast::<Box<[T]>>()).cast::<T>() }
+    }
+}
+
+/// Transposes `rows × cols` cells, stored row by row, in place: after it they
+/// are the `cols × rows` cells of the transpose, row by row.
+///
+/// It only swaps cells, so the slice holds each element once at every step,
+/// and nothing here can panic: there is no double drop and no leak.
+#[allow(unsafe_code)]
+pub(crate) fn transpose<T>(cells: &mut [T], rows: usize, cols: usize) {
+    let len = cells.len();
+    debug_assert_eq!(Some(len), rows.checked_mul(cols));
+    let p = cells.as_mut_ptr();
+    if rows == cols {
+        for i in 0..rows {
+            for j in i + 1..cols {
+                // SAFETY: `i` and `j` are below `rows`, which is `cols`, so
+                // both positions are below `rows * cols`, the length.
+                unsafe { core::ptr::swap(p.add(i * cols + j), p.add(j * cols + i)) };
+            }
+        }
+        return;
+    }
+    // The cell at `k = i * cols + j` goes to `j * rows + i`. Each cycle of
+    // that permutation is rotated once, from its smallest position.
+    let to = |k: usize| {
+        // SAFETY: only called for a position below the length, so there is a
+        // cell, and `cols` is not zero.
+        unsafe { core::hint::assert_unchecked(cols != 0) };
+        (k % cols) * rows + k / cols
+    };
+    for start in 0..len {
+        let mut k = to(start);
+        while k > start {
+            k = to(k);
+        }
+        if k < start {
+            // The cycle has a smaller position, so it is done.
+            continue;
+        }
+        // Swapping each cell of the cycle with the one at `start` moves the
+        // cell held there to its place, and brings the next one in.
+        let mut k = to(start);
+        while k != start {
+            // SAFETY: `to` maps a position below the length to one below
+            // `(cols - 1) * rows + rows`, which is the length.
+            unsafe { core::ptr::swap(p.add(start), p.add(k)) };
+            k = to(k);
+        }
+    }
 }

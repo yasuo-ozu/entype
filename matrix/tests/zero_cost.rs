@@ -1,6 +1,6 @@
-//! Reading the elements of a `RowMajor` by evidence, building one from Rust
-//! arrays, and its casts after `if_equal` cost nothing at run time, and its
-//! products check nothing.
+//! Reading the elements of a `RowMajor` by evidence, directly or through a
+//! view of a row or a column, building one from Rust arrays, and its casts
+//! after `if_equal` cost nothing at run time, and its products check nothing.
 //!
 //! Each function here is compiled in release mode and its LLVM IR checked with
 //! `ir-assert`, as in `entype`'s `tests/zero_cost.rs`: for no reachable panic,
@@ -117,6 +117,74 @@ fn matrix_indexing_checks_nothing() {
 }
 
 // ---------------------------------------------------------------------------
+// Views
+// ---------------------------------------------------------------------------
+
+/// An element of a row, through its view: a multiply, an add and a load.
+fn row_at(m: &RowMajor<U3, U4, u32>, i: InRange<U0, usize, U3>) -> u32 {
+    *m.row(i).at(U0, U2)
+}
+
+/// An element of a column, through its view.
+fn col_at(m: &RowMajor<U3, U4, u32>, j: InRange<U0, usize, U4>) -> u32 {
+    m.col(j)[(U2, U0)]
+}
+
+/// A row of a matrix of run-time shape, read by proofs.
+fn row_by_proofs<Cx: Context>(
+    m: &RowMajor<Rows<Cx>, Cols<Cx>, u32>,
+    row: InRange<U0, usize, Rows<Cx>>,
+    column: InRange<U0, usize, Cols<Cx>>,
+) -> u32 {
+    m.row(row)[(U0, column)]
+}
+
+/// A column of a matrix of run-time shape, read by proofs.
+fn col_by_proofs<Cx: Context>(
+    m: &RowMajor<Rows<Cx>, Cols<Cx>, u32>,
+    row: InRange<U0, usize, Rows<Cx>>,
+    column: InRange<U0, usize, Cols<Cx>>,
+) -> u32 {
+    *m.col(column).at(row, U0)
+}
+
+/// A write through the mutable view of a row.
+fn row_mut_write(m: &mut RowMajor<U3, U4, u32>, i: InRange<U0, usize, U3>, x: u32) {
+    *m.row_mut(i).at_mut(U0, U1) = x;
+}
+
+/// The in-place transpose of a small square matrix: its loops unroll to
+/// swaps.
+fn t_3(m: RowMajor<U3, U3, u32>) -> RowMajor<U3, U3, u32> {
+    m.t()
+}
+
+#[test]
+fn views_check_nothing() {
+    assert_ir!(
+        no_panic
+            & calls.len().eq(0)
+            & branches.len().eq(0)
+            & basic_blocks.len().eq(1)
+            & allocas.len().eq(0),
+        row_at,
+        col_at,
+        row_by_proofs::<Grid>,
+        col_by_proofs::<Grid>,
+        row_mut_write,
+        t_3
+    );
+
+    let mut m: RowMajor<U3, U4, u32> = range(Z, U12).map(|k| k as u32).collect();
+    let (i, j) = (2.below(U3).unwrap(), 3.below(U4).unwrap());
+    assert_eq!((row_at(&m, i), col_at(&m, j)), (10, 11));
+    row_mut_write(&mut m, i, 99);
+    assert_eq!(m[(U2, U1)], 99);
+    let s = t_3(range(Z, U9).map(|k| k as u32).collect());
+    assert_eq!((s[(U0, U1)], s[(U2, U1)]), (3, 5));
+}
+
+// ---------------------------------------------------------------------------
 // Products
 // ---------------------------------------------------------------------------
 //
@@ -204,6 +272,8 @@ fn the_functions_compute_what_they_claim() {
     let g = RowMajor::from_fn_with(n, m, |r, c| (r * 10 + c) as u32);
     let (row, column) = (3.below(n).unwrap(), 1.below(m).unwrap());
     assert_eq!(matrix_by_proofs(&g, row, column), 31);
+    assert_eq!(row_by_proofs(&g, row, column), 31);
+    assert_eq!(col_by_proofs(&g, row, column), 31);
 
     {
         let rows = entype!({ 2 });

@@ -12,8 +12,11 @@ product.
 - `dot` is the matrix product. It takes a matrix whose rows have the type of
   this one's columns, so it cannot fail.
 - `kron` is the Kronecker product. The types work out its shape.
+- `view`, `row`, `col`, `rows` and `cols` borrow elements in place, as views
+  that are matrices too. Their `_mut` versions change the elements.
 - `RowMajor<R, C, T>` stores the elements row by row, in one `Array` of length
-  `R * C`.
+  `R * C`. `t` transposes it in place. `push_row`, `push_column`,
+  `concatenate` and `stack` join matrices, and the types give the new shape.
 
 The crate is `no_std`, and needs `alloc`.
 

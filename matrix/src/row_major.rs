@@ -1,14 +1,16 @@
 //! [`RowMajor`]: a matrix stored row by row in one `Array`.
 
-use crate::{Matrix, MatrixExt, cells};
+use crate::axis::{Concatenate, Stack};
+use crate::view::offset;
+use crate::{Matrix, MatrixExt, MatrixMut, MatrixView, MatrixViewMut, cells};
 use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 use core::ops::Mul;
-use entype::algebra::{Min, NatMin, NatMul, Prod, U0, Z};
+use entype::algebra::{Min, NatAdd, NatMin, NatMul, Prod, Sum, U0, U1, Z};
 use entype::array::{Array, FixedIter, FixedIterMut};
 use entype::iter::{FixedIterator, FromFixedIterator, IntoFixedIterator, range};
 use entype::nat::{Nat, Static};
-use entype::proof::{Side, Within};
+use entype::proof::Within;
 
 /// A matrix of `T` with `R` rows and `C` columns, stored row by row in one
 /// [`Array`] of length `R * C`.
@@ -190,23 +192,6 @@ where
         RowMajor::from_fn_with_boxed(rows, cols, unsafe { diag_cells(diag.into_fixed_iter()) })
     }
 
-    /// Returns the element at `(row, column)` mutably. See
-    /// [`MatrixExt::at`].
-    #[allow(unsafe_code)]
-    pub fn at_mut<P, Q>(&mut self, row: P, column: Q) -> &mut T
-    where
-        P: Within<U0, R>,
-        Q: Within<U0, C>,
-    {
-        let (row, column) = (row.n().to_usize(), column.n().to_usize());
-        debug_assert!(row < self.rows.value() && column < self.cols.value());
-        // SAFETY: `Within` is sealed, so as for indexing an `Array`, `row` is
-        // below the row count and `column` below the column count. Then
-        // `row * cols + column` is at most `(rows - 1) * cols + cols - 1`,
-        // which is below `rows * cols`, the number of cells.
-        unsafe { (*self.cells).get_unchecked_mut(row * self.cols.value() + column) }
-    }
-
     /// Calls `f` on each element, row by row, and returns a matrix of the
     /// same shape.
     pub fn map<T2>(self, f: impl FnMut(T) -> T2) -> RowMajor<R, C, T2> {
@@ -237,6 +222,152 @@ where
             cells: self.cells,
         }
     }
+
+    /// Returns the transpose, made in place: the elements move within the
+    /// storage this matrix has, with nothing allocated. It is `Self` when the
+    /// matrix is square.
+    ///
+    /// ```
+    /// use entype::algebra::{U2, U3};
+    /// use entype_matrix::RowMajor;
+    ///
+    /// let m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
+    /// assert_eq!(m.t(), RowMajor::<U3, U2, i32>::new([[1, 4], [2, 5], [3, 6]]));
+    /// ```
+    pub fn t(self) -> RowMajor<C, R, T>
+    where
+        C: NatMul<R> + Mul<R, Output = Prod<R, C>>,
+    {
+        let RowMajor {
+            rows,
+            cols,
+            mut cells,
+        } = self;
+        cells::transpose(&mut cells, rows.value(), cols.value());
+        RowMajor {
+            rows: cols,
+            cols: rows,
+            cells,
+        }
+    }
+
+    /// Adds `row` below the last row. It is any [`IntoFixedIterator`] of `C`
+    /// items by type, such as an `Array` or a Rust array.
+    ///
+    /// ```
+    /// use entype::algebra::{U1, U2, U3};
+    /// use entype_matrix::RowMajor;
+    ///
+    /// let m: RowMajor<U1, U3, i32> = RowMajor::new([[1, 2, 3]]);
+    /// let m: RowMajor<U2, U3, i32> = m.push_row([4, 5, 6]);
+    /// assert_eq!(m, RowMajor::new([[1, 2, 3], [4, 5, 6]]));
+    /// ```
+    #[allow(unsafe_code)]
+    pub fn push_row<I>(self, row: I) -> RowMajor<Sum<R, U1>, C, T>
+    where
+        R: NatAdd<U1>,
+        Sum<R, U1>: NatMul<C>,
+        I: IntoFixedIterator<Item = T, COUNT = C>,
+    {
+        let RowMajor { rows, cols, cells } = self;
+        let last = rows.value();
+        let (a, b) = (cells.into_fixed_iter(), row.into_fixed_iter());
+        // SAFETY: row by row, the first `R` rows take `R * C` cells, the count
+        // of `a`, and the last row `C`, the count of `b`.
+        unsafe { join(rows + U1, cols, a, b, |r, _| r < last) }
+    }
+
+    /// Adds `column` after the last column. It is any [`IntoFixedIterator`]
+    /// of `R` items by type. See [`push_row`](Self::push_row).
+    #[allow(unsafe_code)]
+    pub fn push_column<I>(self, column: I) -> RowMajor<R, Sum<C, U1>, T>
+    where
+        C: NatAdd<U1>,
+        R: NatMul<Sum<C, U1>>,
+        I: IntoFixedIterator<Item = T, COUNT = R>,
+    {
+        let RowMajor { rows, cols, cells } = self;
+        let last = cols.value();
+        let (a, b) = (cells.into_fixed_iter(), column.into_fixed_iter());
+        // SAFETY: in each of the `R` rows, the first `C` columns take cells of
+        // `a`, and the last one a cell of `b`: `R * C` and `R`, their counts.
+        unsafe { join(rows, cols + U1, a, b, |_, c| c < last) }
+    }
+
+    /// Joins `other` to this matrix: below it along [`axis::Rows`], and to
+    /// its right along [`axis::Cols`]. The other count must be the same
+    /// number by type, and the joined one is the sum.
+    ///
+    /// ```
+    /// use entype::algebra::{U1, U2, U3};
+    /// use entype_matrix::{RowMajor, axis};
+    ///
+    /// let a: RowMajor<U2, U1, i32> = RowMajor::new([[1], [4]]);
+    /// let b: RowMajor<U2, U2, i32> = RowMajor::new([[2, 3], [5, 6]]);
+    /// let c: RowMajor<U1, U3, i32> = RowMajor::new([[7, 8, 9]]);
+    /// let m = a.concatenate(axis::Cols, b).concatenate(axis::Rows, c);
+    /// assert_eq!(m, RowMajor::<U3, U3, i32>::new([[1, 2, 3], [4, 5, 6], [7, 8, 9]]));
+    /// ```
+    ///
+    /// [`axis::Rows`]: crate::axis::Rows
+    /// [`axis::Cols`]: crate::axis::Cols
+    pub fn concatenate<A, M>(self, axis: A, other: M) -> <Self as Concatenate<A, M>>::Output
+    where
+        Self: Concatenate<A, M>,
+    {
+        Concatenate::concatenate(self, axis, other)
+    }
+
+    /// Builds a matrix from its rows, along [`axis::Rows`], or its columns,
+    /// along [`axis::Cols`]. Each is an [`IntoFixedIterator`] of `len` items
+    /// by type. `len` is given: a labeled number has no value to read when
+    /// there are no lanes.
+    ///
+    /// ```
+    /// use entype::algebra::{U2, U3};
+    /// use entype_matrix::{RowMajor, axis};
+    ///
+    /// let m: RowMajor<U2, U3, i32> = RowMajor::stack(axis::Cols, U2, [[1, 4], [2, 5], [3, 6]]);
+    /// assert_eq!(m, RowMajor::stack(axis::Rows, U3, [[1, 2, 3], [4, 5, 6]]));
+    /// ```
+    ///
+    /// [`axis::Rows`]: crate::axis::Rows
+    /// [`axis::Cols`]: crate::axis::Cols
+    pub fn stack<A, L, I>(axis: A, len: L, lanes: I) -> Self
+    where
+        Self: Stack<A, L, I>,
+    {
+        Stack::stack(axis, len, lanes)
+    }
+}
+
+/// Builds a `rows × cols` matrix, row by row, taking the cell at
+/// `(row, column)` from `a` where `first(row, column)`, and from `b`
+/// elsewhere.
+///
+/// # Safety
+///
+/// `first` holds for as many cells as the count of `a`, and fails for as many
+/// as the count of `b`, and neither has been advanced.
+#[allow(unsafe_code)]
+pub(crate) unsafe fn join<R: NatMul<C>, C: Nat, T>(
+    rows: R,
+    cols: C,
+    mut a: impl FixedIterator<Item = T>,
+    mut b: impl FixedIterator<Item = T>,
+    first: impl Fn(usize, usize) -> bool,
+) -> RowMajor<R, C, T> {
+    RowMajor::from_fn_with(rows, cols, |row, column| {
+        // SAFETY: `from_fn_with` calls this once per cell, so by the caller's
+        // promise, neither iterator is called more times than its count.
+        unsafe {
+            if first(row, column) {
+                a.next_unchecked()
+            } else {
+                b.next_unchecked()
+            }
+        }
+    })
 }
 
 /// `f`, called with the index of a cell instead of its row and column, for a
@@ -357,6 +488,10 @@ where
     type Rows = R;
     type Cols = C;
     type Elem = T;
+    type View<'a, M: Nat + 'a, N: Nat + 'a>
+        = MatrixView<'a, M, N, T>
+    where
+        Self: 'a;
 
     #[inline(always)]
     fn nrows(&self) -> R {
@@ -375,6 +510,74 @@ where
         // SAFETY: the caller keeps `row` and `column` below the counts, so the
         // position is below the number of cells, as the impl's comment says.
         unsafe { (*self.cells).get_unchecked(row * self.cols.value() + column) }
+    }
+
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    unsafe fn view_unchecked<'a, M: Nat + 'a, N: Nat + 'a>(
+        &'a self,
+        row: usize,
+        column: usize,
+        nrows: M,
+        ncols: N,
+    ) -> MatrixView<'a, M, N, T> {
+        let width = self.cols.value();
+        let first = self
+            .cells
+            .as_ptr()
+            .wrapping_add(offset(row, column, width, 1));
+        // SAFETY: the block is in range, so the element at `(r, c)` of it is
+        // the cell `(row + r) * width + column + c`, borrowed for `'a`.
+        unsafe { MatrixView::from_raw_parts(first, nrows, ncols, width, 1) }
+    }
+}
+
+// SAFETY: as for `Matrix`. Distinct positions in range are distinct cells, so
+// two disjoint blocks reach disjoint cells.
+#[allow(unsafe_code)]
+unsafe impl<R, C, T> MatrixMut for RowMajor<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    type ViewMut<'a, M: Nat + 'a, N: Nat + 'a>
+        = MatrixViewMut<'a, M, N, T>
+    where
+        Self: 'a;
+
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    unsafe fn at_unchecked_mut(&mut self, row: usize, column: usize) -> &mut T {
+        debug_assert!(row < self.rows.value() && column < self.cols.value());
+        // SAFETY: as for `at_unchecked`.
+        unsafe { (*self.cells).get_unchecked_mut(row * self.cols.value() + column) }
+    }
+
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    unsafe fn view_mut_unchecked<'a, M: Nat + 'a, N: Nat + 'a>(
+        this: *mut Self,
+        row: usize,
+        column: usize,
+        nrows: M,
+        ncols: N,
+    ) -> MatrixViewMut<'a, M, N, T>
+    where
+        Self: 'a,
+    {
+        // SAFETY: `this` points to a matrix. Its number of columns is read,
+        // and `first_mut` makes no reference to the cells, so the views made
+        // before stay valid.
+        let (width, cells) = unsafe {
+            (
+                (*this).cols.value(),
+                cells::first_mut(&raw mut (*this).cells),
+            )
+        };
+        let first = cells.wrapping_add(offset(row, column, width, 1));
+        // SAFETY: as for `view_unchecked`, and the caller keeps the views of
+        // the block apart from the others for `'a`.
+        unsafe { MatrixViewMut::from_raw_parts(first, nrows, ncols, width, 1) }
     }
 }
 

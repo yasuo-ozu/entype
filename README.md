@@ -303,6 +303,8 @@ A `FixedIterator` is an iterator whose count is a number. Its adapters keep
 the count in the type. `collect` builds an `Array` of that length, a `Vec`, or
 another collection.
 
+Matrices whose sizes are in their types are in the `entype-matrix` crate.
+
 ```rust
 # #[cfg(feature = "alloc")] {
 use entype::algebra::{U2, U3, U4, Z};

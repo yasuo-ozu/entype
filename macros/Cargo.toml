@@ -1,6 +1,6 @@
 [package]
 name = "entype-macros"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 # proc-macro-unique needs 1.88, for `Span::local_file`, `line` and `column`.
 rust-version = "1.88"

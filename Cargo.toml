@@ -5,7 +5,7 @@ default-members = [".", "tests/ui"]
 
 [package]
 name = "entype"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Numbers known at compile time, at run time, or either: type-level base-eight naturals, labeled run-time numbers, and the storage they select."
@@ -33,7 +33,7 @@ std = ["alloc"]
 serde = ["dep:serde", "alloc"]
 
 [dependencies]
-entype-macros = { path = "macros", version = "0.1.0", optional = true }
+entype-macros = { path = "macros", version = "0.2.0", optional = true }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
 
 [dev-dependencies]

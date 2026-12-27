@@ -1,15 +1,15 @@
 //! The cells of a [`RowMajor`](crate::RowMajor): building them in place,
-//! moving them to another length type, finding them from a pointer, and
+//! moving them to another length type, borrowing a row as a `View`, and
 //! transposing them in place.
 //!
 //! `entype` documents that an `Array<D, T>` has the memory representation of
-//! `[T; N]` for a static `D`, and that of `Box<[T]>` for a labeled one, and
-//! that unsafe code may rely on it. The code here does.
+//! `[T; N]` for a static `D`, and that of `Box<[T]>` for a labeled one, that a
+//! `&View<D, T>` is as a `&[T; N]` or a `&[T]`, and that unsafe code may rely
+//! on it. The code here does.
 
-use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 use entype::algebra::Z;
-use entype::array::Array;
+use entype::array::{Array, View};
 use entype::iter::{FixedIterator, range};
 use entype::nat::Nat;
 
@@ -94,22 +94,43 @@ pub(crate) unsafe fn relength<D: Nat, E: Nat, T>(cells: Array<D, T>) -> Array<E,
     unsafe { core::ptr::read((&*cells as *const Array<D, T>).cast::<Array<E, T>>()) }
 }
 
-/// A pointer to the first element of `*cells`, made with no reference to the
-/// array: a `&mut` to it would end the views of other blocks made before.
+/// The `dim` elements from `first`, as a `View`.
 ///
 /// # Safety
 ///
-/// `cells` points to an array, valid for reads.
+/// For `'r`, `first` points to `dim` elements of `T` in a row, which nothing
+/// changes, as for [`core::slice::from_raw_parts`].
 #[allow(unsafe_code)]
 #[inline(always)]
-pub(crate) unsafe fn first_mut<D: Nat, T>(cells: *mut Array<D, T>) -> *mut T {
+pub(crate) unsafe fn view<'r, D: Nat, T>(first: *const T, dim: D) -> &'r View<D, T> {
     if D::STATIC.is_some() {
-        // Laid out as `[T; D]`: the elements start where the array does.
-        cells.cast::<T>()
+        // SAFETY: for a static length, a `&View` is as a `&[T; D]`: the
+        // pointer to the first element.
+        unsafe { core::mem::transmute_copy::<*const T, &View<D, T>>(&first) }
     } else {
-        // SAFETY: laid out as a `Box<[T]>`, valid for reads by the caller's
-        // promise. Reading the box's pointer makes no reference.
-        unsafe { (&raw mut **cells.cast::<Box<[T]>>()).cast::<T>() }
+        let elements = core::ptr::slice_from_raw_parts(first, dim.value());
+        // SAFETY: for a labeled length, a `&View` is as a `&[T]`: the pointer
+        // and the length, the value of `D`.
+        unsafe { core::mem::transmute_copy::<*const [T], &View<D, T>>(&elements) }
+    }
+}
+
+/// The `dim` elements from `first`, as a mutable `View`.
+///
+/// # Safety
+///
+/// For `'r`, `first` points to `dim` elements of `T` in a row, which nothing
+/// else reads or writes, as for [`core::slice::from_raw_parts_mut`].
+#[allow(unsafe_code)]
+#[inline(always)]
+pub(crate) unsafe fn view_mut<'r, D: Nat, T>(first: *mut T, dim: D) -> &'r mut View<D, T> {
+    if D::STATIC.is_some() {
+        // SAFETY: as for `view`.
+        unsafe { core::mem::transmute_copy::<*mut T, &mut View<D, T>>(&first) }
+    } else {
+        let elements = core::ptr::slice_from_raw_parts_mut(first, dim.value());
+        // SAFETY: as for `view`.
+        unsafe { core::mem::transmute_copy::<*mut [T], &mut View<D, T>>(&elements) }
     }
 }
 

@@ -6,7 +6,7 @@ use entype::entype;
 use entype::iter::{FixedIterator, IntoFixedIterator, indices, range};
 use entype::nat::*;
 use entype::proof::{InRange, Side, UsizeBounds};
-use entype_matrix::{Matrix, MatrixExt, MatrixMut, MatrixView, RowMajor, axis};
+use entype_matrix::{Matrix, MatrixExt, MatrixMut, RowMajor, RowMajorView, axis};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -34,6 +34,16 @@ fn strings() -> RowMajor<U2, U3, String> {
     RowMajor::from_fn_with(U2, U3, |r, c| format!("{r}{c}"))
 }
 
+/// The size of a reference to the view of `m`.
+fn view_ref_size<M: Matrix>(_: &M) -> usize {
+    size_of::<&M::View>()
+}
+
+/// The size of the reference `r`.
+fn ref_size<T: ?Sized>(_: &T) -> usize {
+    size_of::<&T>()
+}
+
 /// Counts how many times it is dropped.
 struct Counted(Rc<Cell<usize>>);
 
@@ -46,27 +56,56 @@ impl Drop for Counted {
 #[test]
 fn a_view_is_a_matrix() {
     let m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
-    let v: MatrixView<'_, U2, U3, i32> = m.view();
+    let v: &RowMajorView<U2, U3, i32> = m.view();
     same_type(v.nrows(), U2);
     assert_eq!((*v.at(U1, U2), v[(U0, U1)]), (6, 2));
-    assert_eq!(cells(&v), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(cells(v), [1, 2, 3, 4, 5, 6]);
     // `dot` and `kron` take views, and mix them with matrices.
     assert_eq!(v.dot(&m.view().t()), m.dot(&m.clone().t()));
     assert_eq!(v.kron(&m), m.kron(&m));
-    // A view of a view, even of a temporary one.
-    let r = m.view().row(U1);
-    assert_eq!(cells(&r), [4, 5, 6]);
-    assert_eq!(cells(&r.col(U2)), [6]);
-    // A view is a pointer and two steps: static counts take no room.
-    assert_eq!(size_of_val(&v), 3 * size_of::<usize>());
+    // The view of a view is itself.
+    assert!(std::ptr::eq(v.view(), v));
+    assert_eq!(*v.view().row(U1), [4, 5, 6]);
+    // A column is a pointer and two steps: static counts take no room.
+    let c = m.col(U2);
+    assert_eq!(cells(&c), [3, 6]);
+    assert_eq!(cells(&c.row(U1)), [6]);
+    assert_eq!(size_of_val(&c), 3 * size_of::<usize>());
+}
+
+#[test]
+#[entype]
+fn a_view_is_one_pointer_and_a_row_is_a_view() {
+    let word = size_of::<usize>();
+    assert_eq!(size_of::<&<RowMajor<U2, U3, i32> as Matrix>::View>(), word);
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
+    // Both counts labeled: only the matrix holds them, and the view points
+    // to it.
+    let both = RowMajor::from_fn_with(rows, cols, |r, c| format!("{r}{c}"));
+    assert_eq!(view_ref_size(&both), word);
+    assert_eq!(ref_size(both.view()), word);
+    let half = RowMajor::from_fn_with(rows, U3, |r, c| r * 3 + c);
+    assert_eq!(view_ref_size(&half), word);
+
+    // A row is one pointer when `C` is static, and a pointer and the length
+    // when it is labeled.
+    let m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
+    assert_eq!(ref_size(m.row(U0)), word);
+    assert_eq!(ref_size(half.row(ix(1, rows))), word);
+    assert_eq!(ref_size(both.row(ix(1, rows))), 2 * word);
+    assert_eq!(*half.row(ix(1, rows)), [3, 4, 5]);
+    assert_eq!(*both.row(ix(1, rows)), ["10", "11", "12"]);
+    same_type(both.row(ix(0, rows)).dim(), cols);
 }
 
 #[test]
 #[entype]
 fn row_and_col_take_evidence() {
     let m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
-    assert_eq!(cells(&m.row(U0)), [1, 2, 3]);
+    assert_eq!(*m.row(U0), [1, 2, 3]);
     assert_eq!(cells(&m.col(U1)), [2, 5]);
+    same_type(m.row(U1).dim(), U3);
     same_type(m.col(U1).nrows(), U2);
     same_type(m.col(U1).ncols(), U1);
 
@@ -74,8 +113,8 @@ fn row_and_col_take_evidence() {
     let cols = entype!({ 4 });
     let m = RowMajor::from_fn_with(rows, cols, |r, c| r * 10 + c);
     let row = m.row(ix(2, rows));
-    same_type(row.ncols(), cols);
-    assert_eq!(*row.at(U0, ix(3, cols)), 23);
+    same_type(row.dim(), cols);
+    assert_eq!(row[ix(3, cols)], 23);
     let col = m.col(ix(1, cols));
     same_type(col.nrows(), rows);
     assert_eq!(cells(&col), [1, 11, 21]);
@@ -87,7 +126,7 @@ fn rows_and_cols_yield_views_in_order() {
     let m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
     same_type(m.rows().count(), U2);
     same_type(m.cols().count(), U3);
-    let rows: Vec<Vec<i32>> = m.rows().into_iter().map(|r| cells(&r)).collect();
+    let rows: Vec<Vec<i32>> = m.rows().into_iter().map(|r| r.to_vec()).collect();
     assert_eq!(rows, [[1, 2, 3], [4, 5, 6]]);
     let cols: Vec<Vec<i32>> = m.cols().into_iter().map(|c| cells(&c)).collect();
     assert_eq!(cols, [[1, 4], [2, 5], [3, 6]]);
@@ -97,29 +136,39 @@ fn rows_and_cols_yield_views_in_order() {
     same_type(m.rows().count(), n);
     let sums: Array<_, usize> = m.cols().map(|c| cells(&c).iter().sum()).collect();
     assert_eq!(*sums, [3, 5, 7]);
+    let sums: Array<_, usize> = m.rows().map(|r| r.iter().sum()).collect();
+    assert_eq!(*sums, [3, 12]);
+
+    // The lanes of a strided view.
+    let t = m.view().t();
+    let rows: Vec<Vec<usize>> = t.rows().into_iter().map(|r| cells(&r)).collect();
+    assert_eq!(rows, [[0, 3], [1, 4], [2, 5]]);
+    same_type(t.cols().count(), n);
 }
 
 #[test]
 #[entype]
 fn writes_through_mutable_views_land_in_their_cells() {
     let mut m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
-    *m.row_mut(U1).at_mut(U0, U2) += 60;
+    m.row_mut(U1)[U2] += 60;
     *m.col_mut(U0).at_mut(U1, U0) += 40;
     m.view_mut()[(U0, U1)] = 20;
-    let mut v = m.view_mut();
-    *v.row_mut(U0).t().at_mut(U2, U0) = 30;
-    assert_eq!(m, RowMajor::new([[1, 20, 30], [44, 5, 66]]));
+    let v = m.view_mut();
+    v.row_mut(U0)[U2] = 30;
+    *v.col_mut(U1).t().at_mut(U0, U1) += 500;
+    assert_eq!(m, RowMajor::new([[1, 20, 30], [44, 505, 66]]));
 
     let rows = entype!({ 2 });
     let cols = entype!({ 3 });
-    let mut m = RowMajor::from_fn_with(rows, cols, |_, _| 0);
+    let mut m = RowMajor::from_fn_with(rows, cols, |_, _| String::new());
     for r in indices(rows) {
-        let mut row = m.row_mut(r);
+        let row = m.row_mut(r);
         for c in indices(cols) {
-            *row.at_mut(U0, c) = *r * 10 + *c;
+            row[c] = format!("{}{}", *r, *c);
         }
     }
-    assert_eq!(cells(&m), [0, 1, 2, 10, 11, 12]);
+    *m.view_mut().col_mut(ix(1, cols)).at_mut(ix(1, rows), U0) += "!";
+    assert_eq!(cells(&m), ["00", "01", "02", "10", "11!", "12"]);
 }
 
 #[test]
@@ -127,10 +176,10 @@ fn writes_through_mutable_views_land_in_their_cells() {
 fn rows_mut_and_cols_mut_live_at_once() {
     let mut m: RowMajor<U3, U2, i32> = RowMajor::new([[1, 2], [3, 4], [5, 6]]);
     let mut rows: Vec<_> = m.rows_mut().into_iter().collect();
-    // Write through the views out of order, while all of them live.
-    *rows[2].at_mut(U0, U1) *= 100;
-    *rows[0].at_mut(U0, U0) *= 100;
-    *rows[1].at_mut(U0, U1) *= 100;
+    // Write through the rows out of order, while all of them live.
+    rows[2][U1] *= 100;
+    rows[0][U0] *= 100;
+    rows[1][U1] *= 100;
     drop(rows);
     assert_eq!(m, RowMajor::new([[100, 2], [3, 400], [5, 600]]));
 
@@ -150,18 +199,27 @@ fn rows_mut_and_cols_mut_live_at_once() {
     drop(views);
     let mut views: Vec<_> = m.rows_mut().into_iter().collect();
     let (top, bottom) = views.split_at_mut(1);
-    std::mem::swap(
-        top[0].at_mut(U0, ix(0, cols)),
-        bottom[0].at_mut(U0, ix(2, cols)),
-    );
+    std::mem::swap(&mut top[0][ix(0, cols)], &mut bottom[0][ix(2, cols)]);
     drop(views);
     assert_eq!(cells(&m), [25, 1, 2, 3, 14, 0]);
 
-    // Rows of a mutable view.
+    // Rows of a mutable view, of `String`s.
+    let mut m = strings();
+    let v = m.view_mut();
+    for row in v.rows_mut() {
+        row[U1].push('!');
+    }
+    let mut rows: Vec<_> = m.rows_mut().into_iter().collect();
+    let (top, bottom) = rows.split_at_mut(1);
+    std::mem::swap(&mut top[0][U0], &mut bottom[0][U2]);
+    drop(rows);
+    assert_eq!(cells(&m), ["12", "01!", "02", "10", "11!", "00"]);
+
+    // Lanes of a strided mutable view: the rows of a column.
     let mut m: RowMajor<U2, U2, i32> = RowMajor::new([[1, 2], [3, 4]]);
-    let mut v = m.view_mut();
-    for mut row in v.rows_mut() {
-        *row.at_mut(U0, U1) = 0;
+    let mut col = m.col_mut(U1);
+    for mut row in col.rows_mut() {
+        *row.at_mut(U0, U0) = 0;
     }
     assert_eq!(m, RowMajor::new([[1, 0], [3, 0]]));
 }
@@ -237,7 +295,7 @@ fn a_view_turns_into_a_fixed_iterator_row_by_row() {
     assert_eq!(*col, [3, 6]);
     let t: Vec<i32> = m.view().t().into_iter().copied().collect();
     assert_eq!(t, [1, 4, 2, 5, 3, 6]);
-    same_type(m.view().into_fixed_iter().count(), U6);
+    same_type(m.view().t().into_fixed_iter().count(), U6);
 }
 
 #[test]
@@ -344,15 +402,33 @@ fn views_of_empty_matrices() {
 }
 
 #[test]
+#[entype]
+fn rows_of_labeled_empty_matrices() {
+    let two = entype!({ 2 });
+    let zero = entype!({ 0 });
+    let mut m = RowMajor::from_fn_with(two, zero, |_, _| String::new());
+    assert!(m.row(ix(1, two)).is_empty());
+    assert!(m.rows_mut().into_iter().all(|r| r.is_empty()));
+    let mut m = RowMajor::from_fn_with(zero, two, |_, _| String::new());
+    assert_eq!(m.rows_mut().into_iter().count(), 0);
+    assert!(m.cols().into_iter().all(|c| c.nrows().value() == 0));
+}
+
+#[test]
 fn a_dyn_matrix_mut_writes_in_place() {
     let mut m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
     let d: &mut dyn MatrixMut<Rows = U2, Cols = U3, Elem = i32> = &mut m;
     *d.at_mut(U1, U2) = 60;
     assert_eq!((d.nrows().value(), *d.at(U1, U2)), (2, 60));
-    // A view coerces to `dyn Matrix` too.
-    let v = m.row(U1);
-    let d: &dyn Matrix<Rows = U1, Cols = U3, Elem = i32> = &v;
-    assert_eq!(*d.at(U0, U2), 60);
+    // Views coerce to `dyn Matrix` too.
+    let d: &dyn Matrix<Rows = U2, Cols = U3, Elem = i32> = m.view();
+    assert_eq!(*d.at(U1, U2), 60);
+    let c = m.col(U2);
+    let d: &dyn Matrix<Rows = U2, Cols = U1, Elem = i32> = &c;
+    assert_eq!(*d.at(U1, U0), 60);
+    let d: &mut dyn MatrixMut<Rows = U2, Cols = U3, Elem = i32> = m.view_mut();
+    *d.at_mut(U0, U0) = 10;
+    assert_eq!(m[(U0, U0)], 10);
 }
 
 #[test]

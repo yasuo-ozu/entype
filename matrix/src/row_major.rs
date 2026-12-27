@@ -1,16 +1,19 @@
-//! [`RowMajor`]: a matrix stored row by row in one `Array`.
+//! [`RowMajor`]: a matrix stored row by row in one `Array`, and
+//! [`RowMajorView`], what it derefs to.
 
 use crate::axis::{Concatenate, Stack};
-use crate::view::offset;
-use crate::{Matrix, MatrixExt, MatrixMut, MatrixView, MatrixViewMut, cells};
+use crate::{
+    Lanes, LanesMut, Matrix, MatrixExt, MatrixMut, MatrixView, MatrixViewMut, RowViews,
+    RowViewsMut, axis, cells,
+};
 use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
-use core::ops::Mul;
+use core::ops::{Deref, DerefMut, Mul};
 use entype::algebra::{Min, NatAdd, NatMin, NatMul, Prod, Sum, U0, U1, Z};
-use entype::array::{Array, FixedIter, FixedIterMut};
+use entype::array::{Array, FixedIter, FixedIterMut, View};
 use entype::iter::{FixedIterator, FromFixedIterator, IntoFixedIterator, range};
 use entype::nat::{Nat, Static};
-use entype::proof::Within;
+use entype::proof::{Side, Within};
 
 /// A matrix of `T` with `R` rows and `C` columns, stored row by row in one
 /// [`Array`] of length `R * C`.
@@ -488,10 +491,7 @@ where
     type Rows = R;
     type Cols = C;
     type Elem = T;
-    type View<'a, M: Nat + 'a, N: Nat + 'a>
-        = MatrixView<'a, M, N, T>
-    where
-        Self: 'a;
+    type View = RowMajorView<R, C, T>;
 
     #[inline(always)]
     fn nrows(&self) -> R {
@@ -514,37 +514,19 @@ where
 
     #[allow(unsafe_code)]
     #[inline(always)]
-    unsafe fn view_unchecked<'a, M: Nat + 'a, N: Nat + 'a>(
-        &'a self,
-        row: usize,
-        column: usize,
-        nrows: M,
-        ncols: N,
-    ) -> MatrixView<'a, M, N, T> {
-        let width = self.cols.value();
-        let first = self
-            .cells
-            .as_ptr()
-            .wrapping_add(offset(row, column, width, 1));
-        // SAFETY: the block is in range, so the element at `(r, c)` of it is
-        // the cell `(row + r) * width + column + c`, borrowed for `'a`.
-        unsafe { MatrixView::from_raw_parts(first, nrows, ncols, width, 1) }
+    fn view(&self) -> &RowMajorView<R, C, T> {
+        // SAFETY: `RowMajorView` is `repr(transparent)` over a `RowMajor`.
+        unsafe { &*(self as *const Self as *const RowMajorView<R, C, T>) }
     }
 }
 
-// SAFETY: as for `Matrix`. Distinct positions in range are distinct cells, so
-// two disjoint blocks reach disjoint cells.
+// SAFETY: as for `Matrix`.
 #[allow(unsafe_code)]
 unsafe impl<R, C, T> MatrixMut for RowMajor<R, C, T>
 where
     R: NatMul<C>,
     C: Nat,
 {
-    type ViewMut<'a, M: Nat + 'a, N: Nat + 'a>
-        = MatrixViewMut<'a, M, N, T>
-    where
-        Self: 'a;
-
     #[allow(unsafe_code)]
     #[inline(always)]
     unsafe fn at_unchecked_mut(&mut self, row: usize, column: usize) -> &mut T {
@@ -555,29 +537,278 @@ where
 
     #[allow(unsafe_code)]
     #[inline(always)]
-    unsafe fn view_mut_unchecked<'a, M: Nat + 'a, N: Nat + 'a>(
-        this: *mut Self,
-        row: usize,
-        column: usize,
-        nrows: M,
-        ncols: N,
-    ) -> MatrixViewMut<'a, M, N, T>
-    where
-        Self: 'a,
-    {
-        // SAFETY: `this` points to a matrix. Its number of columns is read,
-        // and `first_mut` makes no reference to the cells, so the views made
-        // before stay valid.
-        let (width, cells) = unsafe {
-            (
-                (*this).cols.value(),
-                cells::first_mut(&raw mut (*this).cells),
-            )
-        };
-        let first = cells.wrapping_add(offset(row, column, width, 1));
-        // SAFETY: as for `view_unchecked`, and the caller keeps the views of
-        // the block apart from the others for `'a`.
-        unsafe { MatrixViewMut::from_raw_parts(first, nrows, ncols, width, 1) }
+    fn view_mut(&mut self) -> &mut RowMajorView<R, C, T> {
+        // SAFETY: as for `view`.
+        unsafe { &mut *(self as *mut Self as *mut RowMajorView<R, C, T>) }
+    }
+}
+
+/// Derefs to the view of the whole matrix, as an `Array` derefs to its
+/// `View`. So the methods of a [`RowMajorView`] are methods of a `RowMajor`.
+impl<R, C, T> Deref for RowMajor<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    type Target = RowMajorView<R, C, T>;
+
+    #[inline(always)]
+    fn deref(&self) -> &RowMajorView<R, C, T> {
+        self.view()
+    }
+}
+
+impl<R, C, T> DerefMut for RowMajor<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut RowMajorView<R, C, T> {
+        self.view_mut()
+    }
+}
+
+/// A [`RowMajor`] in place: what [`view`](Matrix::view) returns, and what a
+/// `RowMajor` derefs to. A `&RowMajorView` is one pointer, even when both
+/// counts are labeled: the matrix it points to holds them.
+///
+/// The elements of a row are next to each other in memory, so
+/// [`row`](Self::row) returns a `&View` of its `C` elements, which is one
+/// pointer when `C` is static. A column is a [`MatrixView`].
+///
+/// ```
+/// use entype::algebra::{U0, U1, U2, U3};
+/// use entype_matrix::{MatrixExt, RowMajor};
+///
+/// let m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
+/// assert_eq!(m.row(U1)[U2], 6);
+/// assert_eq!(*m.col(U2).at(U1, U0), 6);
+/// ```
+#[repr(transparent)]
+pub struct RowMajorView<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    matrix: RowMajor<R, C, T>,
+}
+
+impl<R, C, T> RowMajorView<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    /// All the elements, as a view of `R` rows and `C` columns.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    fn strided(&self) -> MatrixView<'_, R, C, T> {
+        let m = &self.matrix;
+        // SAFETY: the element at `(row, column)` is the cell
+        // `row * cols + column`, borrowed from `self`.
+        unsafe { MatrixView::from_raw_parts(m.cells.as_ptr(), m.rows, m.cols, m.cols.value(), 1) }
+    }
+
+    /// All the elements, as a mutable view. See [`strided`](Self::strided).
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    fn strided_mut(&mut self) -> MatrixViewMut<'_, R, C, T> {
+        let m = &mut self.matrix;
+        let (rows, cols) = (m.rows, m.cols);
+        // SAFETY: as for `strided`, and the matrix is borrowed mutably for as
+        // long as the one view lives.
+        unsafe { MatrixViewMut::from_raw_parts(m.cells.as_mut_ptr(), rows, cols, cols.value(), 1) }
+    }
+
+    /// Returns one row, as a `View` of its `C` elements. `row` is evidence
+    /// that it is below the number of rows, as for [`at`](MatrixExt::at).
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn row<P: Within<U0, R>>(&self, row: P) -> &View<C, T> {
+        let m = &self.matrix;
+        // SAFETY: `row` is below the number of rows, as for `at`, so its `C`
+        // cells start at `row * C`, and are borrowed from `self`.
+        unsafe {
+            let first = m.cells.as_ptr().add(row.n().to_usize() * m.cols.value());
+            cells::view(first, m.cols)
+        }
+    }
+
+    /// Returns one row, as a mutable `View`. See [`row`](Self::row).
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn row_mut<P: Within<U0, R>>(&mut self, row: P) -> &mut View<C, T> {
+        let m = &mut self.matrix;
+        let cols = m.cols;
+        // SAFETY: as for `row`, and the matrix is borrowed mutably for as
+        // long as the one row lives.
+        unsafe {
+            let first = m.cells.as_mut_ptr().add(row.n().to_usize() * cols.value());
+            cells::view_mut(first, cols)
+        }
+    }
+
+    /// Returns a view of one column. See [`row`](Self::row).
+    #[inline(always)]
+    pub fn col<Q: Within<U0, C>>(&self, column: Q) -> MatrixView<'_, R, U1, T> {
+        self.strided().col(column)
+    }
+
+    /// Returns a mutable view of one column. See [`row`](Self::row).
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn col_mut<Q: Within<U0, C>>(&mut self, column: Q) -> MatrixViewMut<'_, R, U1, T> {
+        let rows = self.matrix.rows;
+        // SAFETY: `column` is below the number of columns, as for `at`, and
+        // the matrix is borrowed mutably for as long as the one column lives.
+        unsafe { self.strided_mut().block(0, column.n().to_usize(), rows, U1) }
+    }
+
+    /// Returns the rows, in order, as a fixed iterator of count `R`.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn rows(&self) -> RowViews<'_, R, C, T> {
+        let m = &self.matrix;
+        // SAFETY: the cells are the `R` rows of `C`, row by row.
+        unsafe { RowViews::new(&m.cells, m.rows, m.cols) }
+    }
+
+    /// Returns the rows mutably, in order. Each row is a `&mut View` of its
+    /// own, so they can all live at once.
+    ///
+    /// ```
+    /// use entype::algebra::{U0, U2};
+    /// use entype_matrix::RowMajor;
+    ///
+    /// let mut m: RowMajor<U2, U2, i32> = RowMajor::new([[1, 2], [3, 4]]);
+    /// for (k, row) in m.rows_mut().into_iter().enumerate() {
+    ///     row[U0] *= 10 * (k as i32 + 1);
+    /// }
+    /// assert_eq!(m, RowMajor::new([[10, 2], [60, 4]]));
+    /// ```
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn rows_mut(&mut self) -> RowViewsMut<'_, R, C, T> {
+        let m = &mut self.matrix;
+        let (rows, cols) = (m.rows, m.cols);
+        // SAFETY: as for `rows`, and the matrix is borrowed mutably for as
+        // long as the rows live.
+        unsafe { RowViewsMut::new(m.cells.as_mut_ptr(), rows, cols) }
+    }
+
+    /// Returns the views of the columns, in order, as a fixed iterator of
+    /// count `C`.
+    #[inline(always)]
+    pub fn cols(&self) -> Lanes<'_, R, C, T, axis::Cols> {
+        self.strided().cols()
+    }
+
+    /// Returns the mutable views of the columns, in order. See
+    /// [`rows_mut`](Self::rows_mut).
+    #[inline(always)]
+    pub fn cols_mut(&mut self) -> LanesMut<'_, R, C, T, axis::Cols> {
+        LanesMut::new(self.strided_mut())
+    }
+
+    /// Returns the transpose, as a view of the same elements.
+    #[inline(always)]
+    pub fn t(&self) -> MatrixView<'_, C, R, T> {
+        self.strided().t()
+    }
+}
+
+// SAFETY: as for `RowMajor`.
+#[allow(unsafe_code)]
+unsafe impl<R, C, T> Matrix for RowMajorView<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    type Rows = R;
+    type Cols = C;
+    type Elem = T;
+    type View = Self;
+
+    #[inline(always)]
+    fn nrows(&self) -> R {
+        self.matrix.rows
+    }
+
+    #[inline(always)]
+    fn ncols(&self) -> C {
+        self.matrix.cols
+    }
+
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    unsafe fn at_unchecked(&self, row: usize, column: usize) -> &T {
+        // SAFETY: the caller's promise.
+        unsafe { self.matrix.at_unchecked(row, column) }
+    }
+
+    #[inline(always)]
+    fn view(&self) -> &Self {
+        self
+    }
+}
+
+// SAFETY: as for `RowMajor`.
+#[allow(unsafe_code)]
+unsafe impl<R, C, T> MatrixMut for RowMajorView<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    unsafe fn at_unchecked_mut(&mut self, row: usize, column: usize) -> &mut T {
+        // SAFETY: the caller's promise.
+        unsafe { self.matrix.at_unchecked_mut(row, column) }
+    }
+
+    #[inline(always)]
+    fn view_mut(&mut self) -> &mut Self {
+        self
+    }
+}
+
+/// Indexes the view by `(row, column)`, as [`at`](MatrixExt::at) does.
+impl<R, C, T, P, Q> core::ops::Index<(P, Q)> for RowMajorView<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+    P: Within<U0, R>,
+    Q: Within<U0, C>,
+{
+    type Output = T;
+
+    #[inline(always)]
+    fn index(&self, (row, column): (P, Q)) -> &T {
+        self.at(row, column)
+    }
+}
+
+impl<R, C, T, P, Q> core::ops::IndexMut<(P, Q)> for RowMajorView<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+    P: Within<U0, R>,
+    Q: Within<U0, C>,
+{
+    #[inline(always)]
+    fn index_mut(&mut self, (row, column): (P, Q)) -> &mut T {
+        self.at_mut(row, column)
+    }
+}
+
+impl<R, C, T> core::fmt::Debug for RowMajorView<R, C, T>
+where
+    R: NatMul<C>,
+    C: Nat,
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let m = &self.matrix;
+        write!(f, "RowMajorView({}x{})", m.rows.value(), m.cols.value())
     }
 }
 

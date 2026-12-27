@@ -1,13 +1,13 @@
 //! [`MatrixView`] and [`MatrixViewMut`]: elements of a matrix in place, as a
 //! pointer and the steps between rows and between columns.
 
-use crate::{Matrix, MatrixExt, MatrixMut};
+use crate::{Lanes, LanesMut, Matrix, MatrixExt, MatrixMut, axis};
 use core::marker::PhantomData;
 use core::ops::{Index, IndexMut};
-use entype::algebra::{NatMul, Prod, U0};
+use entype::algebra::{NatMul, Prod, U0, U1};
 use entype::iter::{Counted, FixedIterator, IntoFixedIterator};
 use entype::nat::Nat;
-use entype::proof::Within;
+use entype::proof::{Side, Within};
 
 /// `R` rows and `C` columns of elements of a matrix, in place. It is a
 /// [`Matrix`] too, and costs a pointer and two steps: the counts take no room
@@ -37,7 +37,7 @@ pub struct MatrixViewMut<'a, R: Nat, C: Nat, T> {
 /// block. It wraps rather than panics: for an empty block, the position may be
 /// past the end, and nothing is read there.
 #[inline(always)]
-pub(crate) fn offset(row: usize, column: usize, row_step: usize, col_step: usize) -> usize {
+fn offset(row: usize, column: usize, row_step: usize, col_step: usize) -> usize {
     row.wrapping_mul(row_step)
         .wrapping_add(column.wrapping_mul(col_step))
 }
@@ -87,6 +87,66 @@ impl<'a, R: Nat, C: Nat, T> MatrixView<'a, R, C, T> {
         self.first
             .wrapping_add(offset(row, column, self.row_step, self.col_step))
     }
+
+    /// The view of `nrows` rows and `ncols` columns whose first element is at
+    /// `(row, column)`.
+    ///
+    /// # Safety
+    ///
+    /// `row + nrows` is at most the number of rows, and `column + ncols` at
+    /// most the number of columns.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub(crate) unsafe fn block<M: Nat, N: Nat>(
+        self,
+        row: usize,
+        column: usize,
+        nrows: M,
+        ncols: N,
+    ) -> MatrixView<'a, M, N, T> {
+        // SAFETY: the block is in range, so its elements are elements of
+        // this view, borrowed for `'a`.
+        unsafe {
+            MatrixView::from_raw_parts(
+                self.block_start(row, column),
+                nrows,
+                ncols,
+                self.row_step,
+                self.col_step,
+            )
+        }
+    }
+
+    /// Returns a view of one row. `row` is evidence that it is below the
+    /// number of rows, as for [`at`](MatrixExt::at).
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn row<P: Within<U0, R>>(&self, row: P) -> MatrixView<'a, U1, C, T> {
+        // SAFETY: `row` is below the number of rows, as for `at`.
+        unsafe { self.block(row.n().to_usize(), 0, U1, self.ncols) }
+    }
+
+    /// Returns a view of one column. See [`row`](Self::row).
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn col<Q: Within<U0, C>>(&self, column: Q) -> MatrixView<'a, R, U1, T> {
+        // SAFETY: `column` is below the number of columns, as for `at`.
+        unsafe { self.block(0, column.n().to_usize(), self.nrows, U1) }
+    }
+
+    /// Returns the views of the rows, in order, as a fixed iterator of count
+    /// `R`.
+    #[inline(always)]
+    pub fn rows(&self) -> Lanes<'a, R, C, T, axis::Rows> {
+        Lanes::new(*self)
+    }
+
+    /// Returns the views of the columns, in order, as a fixed iterator of
+    /// count `C`.
+    #[inline(always)]
+    pub fn cols(&self) -> Lanes<'a, R, C, T, axis::Cols> {
+        Lanes::new(*self)
+    }
 }
 
 impl<'a, R: Nat, C: Nat, T> MatrixViewMut<'a, R, C, T> {
@@ -132,6 +192,119 @@ impl<'a, R: Nat, C: Nat, T> MatrixViewMut<'a, R, C, T> {
         self.first
             .wrapping_add(offset(row, column, self.row_step, self.col_step))
     }
+
+    /// The mutable view of `nrows` rows and `ncols` columns whose first
+    /// element is at `(row, column)`. It reads the fields only, so the views
+    /// made before stay valid.
+    ///
+    /// # Safety
+    ///
+    /// The block is in range, as for [`MatrixView::block`]. For `'b`, the
+    /// views made from this one are of disjoint blocks, and nothing else
+    /// reaches their elements.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub(crate) unsafe fn block<'b, M: Nat, N: Nat>(
+        &self,
+        row: usize,
+        column: usize,
+        nrows: M,
+        ncols: N,
+    ) -> MatrixViewMut<'b, M, N, T> {
+        // SAFETY: the block is in range, and the caller keeps the views of
+        // it apart from the others.
+        unsafe {
+            MatrixViewMut::from_raw_parts(
+                self.block_start(row, column),
+                nrows,
+                ncols,
+                self.row_step,
+                self.col_step,
+            )
+        }
+    }
+
+    /// The same elements, as a view that reads them, for as long as this one
+    /// is borrowed.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    fn as_view(&self) -> MatrixView<'_, R, C, T> {
+        // SAFETY: the elements are borrowed from `self`, so nothing changes
+        // them while the view lives.
+        unsafe {
+            MatrixView::from_raw_parts(
+                self.first,
+                self.nrows,
+                self.ncols,
+                self.row_step,
+                self.col_step,
+            )
+        }
+    }
+
+    /// Returns a view of one row. See [`MatrixView::row`].
+    #[inline(always)]
+    pub fn row<P: Within<U0, R>>(&self, row: P) -> MatrixView<'_, U1, C, T> {
+        self.as_view().row(row)
+    }
+
+    /// Returns a view of one column. See [`MatrixView::row`].
+    #[inline(always)]
+    pub fn col<Q: Within<U0, C>>(&self, column: Q) -> MatrixView<'_, R, U1, T> {
+        self.as_view().col(column)
+    }
+
+    /// Returns a mutable view of one row. See [`MatrixView::row`].
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn row_mut<P: Within<U0, R>>(&mut self, row: P) -> MatrixViewMut<'_, U1, C, T> {
+        // SAFETY: `row` is below the number of rows, as for `at`, and the
+        // view is borrowed mutably for as long as the one row lives.
+        unsafe { self.block(row.n().to_usize(), 0, U1, self.ncols) }
+    }
+
+    /// Returns a mutable view of one column. See [`MatrixView::row`].
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    pub fn col_mut<Q: Within<U0, C>>(&mut self, column: Q) -> MatrixViewMut<'_, R, U1, T> {
+        // SAFETY: as for `row_mut`.
+        unsafe { self.block(0, column.n().to_usize(), self.nrows, U1) }
+    }
+
+    /// Returns the views of the rows, in order. See [`MatrixView::rows`].
+    #[inline(always)]
+    pub fn rows(&self) -> Lanes<'_, R, C, T, axis::Rows> {
+        self.as_view().rows()
+    }
+
+    /// Returns the views of the columns, in order. See [`MatrixView::cols`].
+    #[inline(always)]
+    pub fn cols(&self) -> Lanes<'_, R, C, T, axis::Cols> {
+        self.as_view().cols()
+    }
+
+    /// Returns the mutable views of the rows, in order. Each row is a view of
+    /// its own, so they can all live at once.
+    #[inline(always)]
+    pub fn rows_mut(&mut self) -> LanesMut<'_, R, C, T, axis::Rows> {
+        LanesMut::new(self.reborrow())
+    }
+
+    /// Returns the mutable views of the columns, in order. See
+    /// [`rows_mut`](Self::rows_mut).
+    #[inline(always)]
+    pub fn cols_mut(&mut self) -> LanesMut<'_, R, C, T, axis::Cols> {
+        LanesMut::new(self.reborrow())
+    }
+
+    /// The same elements, for as long as this view is borrowed mutably.
+    #[allow(unsafe_code)]
+    #[inline(always)]
+    fn reborrow(&mut self) -> MatrixViewMut<'_, R, C, T> {
+        // SAFETY: the whole view is in range, and it is borrowed mutably for
+        // as long as the one new view lives.
+        unsafe { self.block(0, 0, self.nrows, self.ncols) }
+    }
 }
 
 impl<R: Nat, C: Nat, T> Clone for MatrixView<'_, R, C, T> {
@@ -156,20 +329,14 @@ unsafe impl<R: Nat + Send, C: Nat + Send, T: Send> Send for MatrixViewMut<'_, R,
 #[allow(unsafe_code)]
 unsafe impl<R: Nat + Sync, C: Nat + Sync, T: Sync> Sync for MatrixViewMut<'_, R, C, T> {}
 
-// SAFETY: `from_raw_parts` puts every element in range where `ptr` finds it.
-// A block in range of the view is in range of what the view borrows, with the
-// same steps.
+// SAFETY: `from_raw_parts` puts every element in range where `first` and the
+// steps find it.
 #[allow(unsafe_code)]
 unsafe impl<'a, R: Nat, C: Nat, T> Matrix for MatrixView<'a, R, C, T> {
     type Rows = R;
     type Cols = C;
     type Elem = T;
-    // The elements are borrowed for `'a`, not only while the view is: so a
-    // view made from a view that is a temporary outlives it.
-    type View<'b, M: Nat + 'b, N: Nat + 'b>
-        = MatrixView<'a, M, N, T>
-    where
-        Self: 'b;
+    type View = Self;
 
     #[inline(always)]
     fn nrows(&self) -> R {
@@ -190,26 +357,9 @@ unsafe impl<'a, R: Nat, C: Nat, T> Matrix for MatrixView<'a, R, C, T> {
         unsafe { &*self.first.add(row * self.row_step + column * self.col_step) }
     }
 
-    #[allow(unsafe_code)]
     #[inline(always)]
-    unsafe fn view_unchecked<'b, M: Nat + 'b, N: Nat + 'b>(
-        &'b self,
-        row: usize,
-        column: usize,
-        nrows: M,
-        ncols: N,
-    ) -> MatrixView<'a, M, N, T> {
-        // SAFETY: the block is in range, so its elements are elements of
-        // this view, borrowed for `'a`.
-        unsafe {
-            MatrixView::from_raw_parts(
-                self.block_start(row, column),
-                nrows,
-                ncols,
-                self.row_step,
-                self.col_step,
-            )
-        }
+    fn view(&self) -> &Self {
+        self
     }
 }
 
@@ -219,10 +369,7 @@ unsafe impl<'a, R: Nat, C: Nat, T> Matrix for MatrixViewMut<'a, R, C, T> {
     type Rows = R;
     type Cols = C;
     type Elem = T;
-    type View<'b, M: Nat + 'b, N: Nat + 'b>
-        = MatrixView<'b, M, N, T>
-    where
-        Self: 'b;
+    type View = Self;
 
     #[inline(always)]
     fn nrows(&self) -> R {
@@ -242,38 +389,15 @@ unsafe impl<'a, R: Nat, C: Nat, T> Matrix for MatrixViewMut<'a, R, C, T> {
         unsafe { &*self.first.add(row * self.row_step + column * self.col_step) }
     }
 
-    #[allow(unsafe_code)]
     #[inline(always)]
-    unsafe fn view_unchecked<'b, M: Nat + 'b, N: Nat + 'b>(
-        &'b self,
-        row: usize,
-        column: usize,
-        nrows: M,
-        ncols: N,
-    ) -> MatrixView<'b, M, N, T> {
-        // SAFETY: as for `MatrixView`. The elements are borrowed from `self`
-        // for `'b`, so they do not change while the view lives.
-        unsafe {
-            MatrixView::from_raw_parts(
-                self.block_start(row, column),
-                nrows,
-                ncols,
-                self.row_step,
-                self.col_step,
-            )
-        }
+    fn view(&self) -> &Self {
+        self
     }
 }
 
-// SAFETY: as for `Matrix`. Distinct positions are distinct elements, so two
-// disjoint blocks reach disjoint elements.
+// SAFETY: as for `Matrix`.
 #[allow(unsafe_code)]
 unsafe impl<'a, R: Nat, C: Nat, T> MatrixMut for MatrixViewMut<'a, R, C, T> {
-    type ViewMut<'b, M: Nat + 'b, N: Nat + 'b>
-        = MatrixViewMut<'b, M, N, T>
-    where
-        Self: 'b;
-
     #[allow(unsafe_code)]
     #[inline(always)]
     unsafe fn at_unchecked_mut(&mut self, row: usize, column: usize) -> &mut T {
@@ -282,31 +406,9 @@ unsafe impl<'a, R: Nat, C: Nat, T> MatrixMut for MatrixViewMut<'a, R, C, T> {
         unsafe { &mut *self.first.add(row * self.row_step + column * self.col_step) }
     }
 
-    #[allow(unsafe_code)]
     #[inline(always)]
-    unsafe fn view_mut_unchecked<'b, M: Nat + 'b, N: Nat + 'b>(
-        this: *mut Self,
-        row: usize,
-        column: usize,
-        nrows: M,
-        ncols: N,
-    ) -> MatrixViewMut<'b, M, N, T>
-    where
-        Self: 'b,
-    {
-        // SAFETY: `this` points to a view, and its fields are read, not the
-        // elements. The block is in range, and the caller keeps the views of
-        // it apart from the others.
-        unsafe {
-            let this = &*this;
-            MatrixViewMut::from_raw_parts(
-                this.block_start(row, column),
-                nrows,
-                ncols,
-                this.row_step,
-                this.col_step,
-            )
-        }
+    fn view_mut(&mut self) -> &mut Self {
+        self
     }
 }
 

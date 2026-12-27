@@ -6,7 +6,7 @@ use entype::entype;
 use entype::nat::*;
 use entype::proof::{InRange, Side, UsizeBounds};
 use entype::scope::if_equal;
-use entype_matrix::{Matrix, RewriteMatrix, RowMajor};
+use entype_matrix::{Matrix, MatrixExt, RewriteMatrix, RowMajor};
 
 fn same_type<T>(_: T, _: T) {}
 
@@ -379,4 +379,54 @@ fn a_boxed_build_that_panics_drops_what_it_wrote() {
     }));
     assert!(built.is_err());
     assert_eq!(drops.get(), 4);
+}
+
+/// The shape of a matrix taken through `dyn`: `Matrix` is dyn-compatible.
+fn dims<R: Nat, C: Nat, T>(m: &dyn Matrix<Rows = R, Cols = C, Elem = T>) -> (usize, usize) {
+    (m.rows().value(), m.cols().value())
+}
+
+#[test]
+fn a_dyn_matrix_has_at_dot_and_kron() {
+    let a: RowMajor<U2, U3, i32> = RowMajor::new([[0, 1, 2], [3, 4, 5]]);
+    let b: RowMajor<U3, U2, i32> = RowMajor::new([[0, 1], [2, 3], [4, 5]]);
+    let da: &dyn Matrix<Rows = U2, Cols = U3, Elem = i32> = &a;
+    let db: Box<dyn Matrix<Rows = U3, Cols = U2, Elem = i32>> = Box::new(b.clone());
+    same_type(da.rows(), U2::default());
+    assert_eq!((dims(da), dims(&*db)), ((2, 3), (3, 2)));
+    assert_eq!((*da.at(U1, U2), *db.at(U2, U0)), (5, 4));
+
+    // Any mix of `dyn` and concrete operands.
+    let p = a.dot(&b);
+    assert_eq!(da.dot(&*db), p);
+    assert_eq!(da.dot(&b), p);
+    assert_eq!(a.dot(&*db), p);
+    assert_eq!(db.kron(da), b.kron(&a));
+
+    let mut c = a.clone();
+    let dc: &mut dyn Matrix<Rows = U2, Cols = U3, Elem = i32> = &mut c;
+    assert_eq!(*dc.at(U0, U1), 1);
+}
+
+#[test]
+#[entype]
+fn a_dyn_matrix_of_labeled_sizes_keeps_its_labels() {
+    let rows = entype!({ 2 });
+    let cols = entype!({ 3 });
+    let a = RowMajor::from_fn_with(rows, cols, |r, c| (r * 3 + c) as i32);
+    let b = RowMajor::from_fn_with(cols, rows, |r, c| (r * 2 + c) as i32);
+    let da: &dyn Matrix<Rows = _, Cols = _, Elem = i32> = &a;
+    let db: Box<dyn Matrix<Rows = _, Cols = _, Elem = i32> + '_> = Box::new(b.clone());
+    same_type(da.rows(), rows);
+    same_type(db.rows(), cols);
+    assert_eq!((dims(da), dims(&*db)), ((2, 3), (3, 2)));
+    assert_eq!(*da.at(ix(1, rows), ix(2, cols)), 5);
+
+    let p = a.dot(&b);
+    assert_eq!(da.dot(&*db), p);
+    assert_eq!(da.dot(&b), p);
+    assert_eq!(a.dot(&*db), p);
+    let k = da.kron(&*db);
+    same_type(k.rows(), rows.nat_mul(cols));
+    assert_eq!(k, a.kron(&b));
 }

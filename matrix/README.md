@@ -5,7 +5,9 @@ Matrices whose numbers of rows and columns are numbers of
 product.
 
 - The `Matrix` trait gives the numbers of rows and columns, and the elements.
-  `at` takes evidence that the row and the column are in range, so it checks
+  It is dyn-compatible. `MatrixExt` adds `at`, `dot` and `kron` to every
+  matrix, `dyn Matrix` too.
+- `at` takes evidence that the row and the column are in range, so it checks
   nothing at run time.
 - `dot` is the matrix product. It takes a matrix whose rows have the type of
   this one's columns, so it cannot fail.
@@ -18,7 +20,7 @@ The crate is `no_std`, and needs `alloc`.
 ```rust
 use entype::algebra::{U1, U2, U3};
 use entype::nat::Nat;
-use entype_matrix::{Matrix, RowMajor};
+use entype_matrix::{Matrix, MatrixExt, RowMajor};
 
 // Static numbers: 2×3 · 3×2 is 2×2.
 let a = RowMajor::from_fn_with(U2::default(), U3::default(), |r, c| r * 3 + c);

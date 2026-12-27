@@ -1,6 +1,6 @@
 //! [`RowMajor`]: a matrix stored row by row in one `Array`.
 
-use crate::{Matrix, cells};
+use crate::{Matrix, MatrixExt, cells};
 use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 use core::ops::Mul;
@@ -53,7 +53,7 @@ where
     /// ```
     /// use entype::algebra::{U0, U1, U2, U3, U6, Z};
     /// use entype::iter::range;
-    /// use entype_matrix::{Matrix, RowMajor};
+    /// use entype_matrix::{MatrixExt, RowMajor};
     ///
     /// let m = RowMajor::shape(U2::default(), U3::default(), range(Z, U6::default()));
     /// assert_eq!(*m.at(U1, U0), 3);
@@ -88,7 +88,7 @@ where
     ///
     /// ```
     /// use entype::algebra::{U1, U2, U3};
-    /// use entype_matrix::{Matrix, RowMajor};
+    /// use entype_matrix::{MatrixExt, RowMajor};
     ///
     /// let i: RowMajor<U2, U3, f64> = RowMajor::eye(U2::default(), U3::default());
     /// assert_eq!((*i.at(U1, U1), *i.at(U1, U2)), (1.0, 0.0));
@@ -108,7 +108,7 @@ where
     /// ```
     /// use entype::algebra::{U1, U2, U3};
     /// use entype::array::Array;
-    /// use entype_matrix::{Matrix, RowMajor};
+    /// use entype_matrix::{MatrixExt, RowMajor};
     ///
     /// let d: Array<U2, i32> = [5, 7].into();
     /// let m = RowMajor::from_diag(U2::default(), U3::default(), d);
@@ -191,7 +191,7 @@ where
     }
 
     /// Returns the element at `(row, column)` mutably. See
-    /// [`Matrix::at`].
+    /// [`MatrixExt::at`].
     #[allow(unsafe_code)]
     pub fn at_mut<P, Q>(&mut self, row: P, column: Q) -> &mut T
     where
@@ -220,7 +220,7 @@ where
     ///
     /// ```
     /// use entype::algebra::{U0, U1, U2, U3};
-    /// use entype_matrix::{Matrix, RowMajor};
+    /// use entype_matrix::{MatrixExt, RowMajor};
     ///
     /// let m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
     /// let t = m.reshape(U3::default(), U2::default());
@@ -294,7 +294,7 @@ where
     ///
     /// ```
     /// use entype::algebra::{U0, U1, U2, U3};
-    /// use entype_matrix::{Matrix, RowMajor};
+    /// use entype_matrix::{MatrixExt, RowMajor};
     ///
     /// let m: RowMajor<U2, U3, i32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
     /// assert_eq!(*m.at(U1, U0), 4);
@@ -378,7 +378,7 @@ where
     }
 }
 
-/// Indexes the matrix by `(row, column)`, as [`at`](Matrix::at) does: by
+/// Indexes the matrix by `(row, column)`, as [`at`](MatrixExt::at) does: by
 /// evidence that each index is below its count, with no bounds check.
 // Zero cost: a multiply, an add and a load, with no bounds check.
 // `tests/zero_cost.rs` checks it for static and run-time shapes.

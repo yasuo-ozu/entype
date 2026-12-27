@@ -15,7 +15,7 @@ use entype::nat::__private::Dynamic;
 use entype::proof::{InRange, UsizeBounds};
 use entype::scope::__private::{Context, Ctx, RootKey};
 use entype::scope::{Rewrite, if_equal};
-use entype_matrix::{Matrix, RewriteMatrix, RowMajor};
+use entype_matrix::{Matrix, MatrixExt, RewriteMatrix, RowMajor};
 use ir_assert::assert_ir;
 
 // `ir-assert` compiles each function at types it can name, so the functions
@@ -156,6 +156,37 @@ fn products_cannot_panic() {
     let k = kron_3(&m, &m);
     assert_eq!(k[(U8, U8)], 8 * 8);
     assert_eq!(k[(U4, U5)], m[(U1, U1)] * m[(U1, U2)]);
+}
+
+// ---------------------------------------------------------------------------
+// Through `dyn`
+// ---------------------------------------------------------------------------
+//
+// The elements are read by indirect calls, which `ir-assert` does not follow:
+// these show that `at` and `dot` add no check of their own.
+
+/// `at` on a `dyn Matrix`: an indirect call and a load.
+fn dyn_at(m: &dyn Matrix<Rows = U2, Cols = U3, Elem = u32>) -> u32 {
+    *m.at(U1, U2)
+}
+
+/// `dot` of two `dyn Matrix`.
+fn dyn_dot(
+    a: &dyn Matrix<Rows = U2, Cols = U3, Elem = u32>,
+    b: &dyn Matrix<Rows = U3, Cols = U2, Elem = u32>,
+) -> RowMajor<U2, U2, u32> {
+    a.dot(b)
+}
+
+#[test]
+fn through_dyn_nothing_is_checked() {
+    assert_ir!(no_panic & branches.len().eq(0), dyn_at);
+    assert_ir!(no_panic, dyn_dot);
+
+    let s: RowMajor<U2, U3, u32> = RowMajor::new([[1, 2, 3], [4, 5, 6]]);
+    let t: RowMajor<U3, U2, u32> = RowMajor::new([[1, 0], [0, 1], [1, 1]]);
+    assert_eq!(dyn_at(&s), 6);
+    assert_eq!(dyn_dot(&s, &t), RowMajor::new([[4, 5], [10, 11]]));
 }
 
 // ---------------------------------------------------------------------------

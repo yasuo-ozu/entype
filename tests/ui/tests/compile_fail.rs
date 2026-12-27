@@ -1260,7 +1260,7 @@ mod fail_range_unordered_labels {
 )]
 mod fail_dot_of_unequal_inner_sizes {
     use entype::algebra::{U2, U3};
-    use entype_matrix::{Matrix, RowMajor};
+    use entype_matrix::{MatrixExt, RowMajor};
 
     pub fn f() {
         let a = RowMajor::from_fn_with(U2::default(), U3::default(), |r, c| r + c);
@@ -1274,7 +1274,7 @@ mod fail_dot_of_unequal_inner_sizes {
 #[subcrate(::entype, ::entype_matrix, should_error = "E0271")]
 mod fail_dot_of_two_labels {
     use entype::entype;
-    use entype_matrix::{Matrix, RowMajor};
+    use entype_matrix::{MatrixExt, RowMajor};
 
     #[entype]
     pub fn f(x: usize, y: usize) {
@@ -3348,7 +3348,7 @@ mod fail_reshape_to_another_count {
 )]
 mod fail_matrix_at_a_row_out_of_range {
     use entype::algebra::{U0, U2, U3};
-    use entype_matrix::{Matrix, RowMajor};
+    use entype_matrix::{MatrixExt, RowMajor};
 
     pub fn f(m: &RowMajor<U2, U3, i32>) -> i32 {
         *m.at(U2, U0)

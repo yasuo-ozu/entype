@@ -28,10 +28,13 @@ use entype::proof::{Side, Within};
 ///
 /// An element is reached by evidence that its row and column are in range, as
 /// an element of an `Array` is: a number whose type is smaller, or a proof
-/// `InRange`. So [`at`](Self::at) does no check at run time.
+/// `InRange`. So [`at`](MatrixExt::at) does no check at run time.
 ///
-/// [`dot`](Self::dot) and [`kron`](Self::kron) take any two matrices, and
-/// return a [`RowMajor`].
+/// [`dot`](MatrixExt::dot) and [`kron`](MatrixExt::kron) take any two
+/// matrices, and return a [`RowMajor`].
+///
+/// The trait is dyn-compatible: `at`, `dot` and `kron` are in [`MatrixExt`],
+/// which every `Matrix` has, `dyn Matrix<Rows = R, Cols = C, Elem = T>` too.
 ///
 /// # Safety
 ///
@@ -62,7 +65,20 @@ pub unsafe trait Matrix {
     /// columns.
     #[allow(unsafe_code)]
     unsafe fn at_unchecked(&self, row: usize, column: usize) -> &Self::Elem;
+}
 
+/// The methods of a [`Matrix`] that are generic, and so cannot be in a
+/// `dyn Matrix`. Every `Matrix` has them, `dyn Matrix` too.
+///
+/// ```
+/// use entype::algebra::{U0, U1, U2};
+/// use entype_matrix::{Matrix, MatrixExt, RowMajor};
+///
+/// let a: RowMajor<U2, U2, i32> = RowMajor::new([[1, 2], [3, 4]]);
+/// let d: &dyn Matrix<Rows = U2, Cols = U2, Elem = i32> = &a;
+/// assert_eq!(*d.dot(d).at(U1, U0), 15);
+/// ```
+pub trait MatrixExt: Matrix {
     /// Returns the element at `(row, column)`. Each index is evidence that it
     /// is below its count, as for indexing an `Array`: a number whose type is
     /// smaller, or a proof `InRange`. There is no bounds check.
@@ -90,7 +106,7 @@ pub unsafe trait Matrix {
     ///
     /// ```
     /// use entype::algebra::{U0, U2, U3};
-    /// use entype_matrix::{Matrix, RowMajor};
+    /// use entype_matrix::{MatrixExt, RowMajor};
     ///
     /// let a = RowMajor::from_fn_with(U2::default(), U3::default(), |r, c| (r * 3 + c) as i32);
     /// let b = RowMajor::from_fn_with(U3::default(), U2::default(), |r, c| (r * 2 + c) as i32);
@@ -99,7 +115,7 @@ pub unsafe trait Matrix {
     #[allow(unsafe_code)]
     fn dot<M>(&self, other: &M) -> RowMajor<Self::Rows, M::Cols, Self::Elem>
     where
-        M: Matrix<Rows = Self::Cols, Elem = Self::Elem>,
+        M: Matrix<Rows = Self::Cols, Elem = Self::Elem> + ?Sized,
         Self::Rows: NatMul<M::Cols>,
         Self::Elem: Add<Output = Self::Elem> + Mul<Output = Self::Elem> + Default + Clone,
     {
@@ -128,7 +144,7 @@ pub unsafe trait Matrix {
         other: &M,
     ) -> RowMajor<Prod<Self::Rows, M::Rows>, Prod<Self::Cols, M::Cols>, Self::Elem>
     where
-        M: Matrix<Elem = Self::Elem>,
+        M: Matrix<Elem = Self::Elem> + ?Sized,
         Self::Rows: NatMul<M::Rows>,
         Self::Cols: NatMul<M::Cols>,
         Prod<Self::Rows, M::Rows>: NatMul<Prod<Self::Cols, M::Cols>>,
@@ -155,3 +171,5 @@ pub unsafe trait Matrix {
         )
     }
 }
+
+impl<M: Matrix + ?Sized> MatrixExt for M {}

@@ -6,7 +6,7 @@ use entype::algebra::*;
 use entype::entype;
 use entype::proof::UsizeBounds;
 use entype::scope::if_equal;
-use entype_matrix::{Matrix, RewriteMatrix, RowMajor};
+use entype_matrix::{Matrix, MatrixExt, RewriteMatrix, RowMajor};
 use std::cell::Cell;
 use std::rc::Rc;
 

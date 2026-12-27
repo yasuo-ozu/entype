@@ -7,9 +7,9 @@
 // `Nat` and `Static` and their impls, `Nat::from_number_unchecked` with the
 // code that calls it (the operators' impls, the arithmetic traits' default
 // methods and the casts of `scope::Rewrite`), the binder constructors in
-// `scope::__private` that only the macros call, in `sealed::Backing`, `array`
-// and `matrix` the storage code (`repr_dim` and what calls it, writing in
-// place, `relength`, indexing by a `Within`), in `proof` the proofs'
+// `scope::__private` that only the macros call, in `sealed::Backing` and
+// `array` the storage code (`repr_dim` and what calls it, writing in place,
+// `relength`, indexing by a `Within`), in `proof` the proofs'
 // `new_unchecked`, and in `iter` the `unsafe trait`s, their impls,
 // `Rewritten::new` and the code that calls `next_unchecked`.
 #![deny(unsafe_code)]
@@ -35,8 +35,6 @@ pub mod iter;
 // Private: its numerals, digits and `Nat*` traits are re-exported from
 // `algebra`.
 mod digits;
-#[cfg(feature = "alloc")]
-pub mod matrix;
 pub mod nat;
 pub mod poly;
 pub mod proof;

@@ -50,8 +50,7 @@ use core::marker::PhantomData;
 /// | `U3` | `U3` |
 ///
 /// [`if_equal`](crate::scope::if_equal) checks that `a` and `b` are equal.
-/// Then it casts numbers, arrays, matrices, iterators and proofs to these
-/// types.
+/// Then it casts numbers, arrays, iterators and proofs to these types.
 ///
 /// Other crates cannot implement this trait. It is implemented for every
 /// number this crate defines, and the casts rely on those impls.

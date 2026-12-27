@@ -10,9 +10,6 @@
 //! Each function is checked for all of: no reachable panic, no calls, no
 //! branches, a single basic block and no stack slots (`alloca`s). Instruction
 //! counts are not checked, since they differ between architectures.
-//!
-//! `.cargo/config.toml` keeps nightly cargo's build-dir layout one that
-//! ir-assert 0.1.1 can read.
 #![cfg(all(feature = "alloc", feature = "macros"))]
 
 use entype::algebra::*;

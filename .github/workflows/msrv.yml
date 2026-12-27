@@ -22,19 +22,10 @@ jobs:
   msrv:
     name: test (1.88.0)
     runs-on: ubuntu-latest
-    env:
-      # ir-assert 0.1.1 cannot follow a call to a function with an old-style
-      # (legacy) mangled name, which Rust 1.88 gives by default.
-      RUSTFLAGS: -C symbol-mangling-version=v0
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.88.0
       - uses: Swatinem/rust-cache@v2
-      # `.cargo/config.toml` sets `CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT` for
-      # the nested cargo of `tests/zero_cost.rs`, which a nightly cargo needs.
-      # Stable cargo ignores it, but cargo 1.88 fails on it ("missing config
-      # key `unstable.build-dir`"), so it goes before the tests.
-      - run: rm .cargo/config.toml
       - run: cargo test --workspace --exclude entype-ui --all-features --no-fail-fast
       - run: cargo test -p entype --no-default-features --no-fail-fast
       - run: cargo test -p entype --no-default-features --features macros --no-fail-fast
